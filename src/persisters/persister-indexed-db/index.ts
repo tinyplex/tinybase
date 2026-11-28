@@ -12,7 +12,12 @@ import type {
   createIndexedDbPersister as createIndexedDbPersisterDecl,
 } from '../../@types/persisters/persister-indexed-db/index.d.ts';
 import type {Content, Store, Table} from '../../@types/store/index.d.ts';
-import {arrayForEach, arrayMap, arrayPush} from '../../common/array.ts';
+import {
+  arrayEvery,
+  arrayForEach,
+  arrayMap,
+  arrayPush,
+} from '../../common/array.ts';
 import {
   ERROR_INDEXED_DB_OPEN,
   ERROR_INDEXED_DB_STORE,
@@ -78,7 +83,7 @@ export const createIndexedDbPersister = ((
     params: any[] = [],
     create: 0 | 1 = 0,
     mode: IDBTransactionMode = 'readonly',
-  ): Promise<any[]> =>
+  ): Promise<any[] | undefined> =>
     promiseNew((resolve, reject) => {
       const request = (WINDOW ? WINDOW.indexedDB : indexedDB).open(
         dbName,
@@ -102,6 +107,18 @@ export const createIndexedDbPersister = ((
           : tryCatch(
               async () => {
                 request.result.onversionchange = () => request.result.close();
+                // A load opens the database without a version, which never
+                // creates the object stores; only a save does. So until one
+                // has, there is nothing to load, rather than an error.
+                if (
+                  !create &&
+                  !arrayEvery(objectStoreNames, (objectStoreName) =>
+                    request.result.objectStoreNames.contains(objectStoreName),
+                  )
+                ) {
+                  request.result.close();
+                  return resolve(undefined);
+                }
                 const transaction = request.result.transaction(
                   objectStoreNames,
                   mode,
@@ -152,12 +169,12 @@ export const createIndexedDbPersister = ((
       return (await forObjectStores(
         CONTENT_OBJECT_STORE_NAMES,
         getObjectStoreEntries,
-      )) as Content;
+      )) as Content | undefined;
     }
-    const [mergeable] = await forObjectStores(
+    const [mergeable] = (await forObjectStores(
       MERGEABLE_OBJECT_STORE_NAMES,
       getObjectStoreEntries,
-    );
+    )) ?? [{}];
     return objHas(mergeable, T)
       ? ([mergeable[T], mergeable[V]] as MergeableContent)
       : undefined;

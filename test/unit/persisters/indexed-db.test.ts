@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto';
 import {openDB} from 'idb';
 import {createMergeableStore, createStore} from 'tinybase';
 import {createIndexedDbPersister} from 'tinybase/persisters/persister-indexed-db';
-import {afterEach, expect, test, vi} from 'vitest';
-import {pause} from '../common/other.ts';
+import {afterEach, describe, expect, test, vi} from 'vitest';
+import {pause, waitFor} from '../common/other.ts';
 
 const realIndexedDb = window.indexedDB;
 
@@ -72,11 +72,75 @@ test('keeps mergeable content separate from Store content', async () => {
 test('loads nothing when a database has no mergeable content', async () => {
   const dbName = 'legacy' + Math.random();
   await createLegacyDb(dbName);
+  const ignoredError = vi.fn();
 
   const mergeableStore = createMergeableStore().setValue('species', 'cat');
-  await createIndexedDbPersister(mergeableStore, dbName).load();
+  await createIndexedDbPersister(
+    mergeableStore,
+    dbName,
+    1,
+    ignoredError,
+  ).load();
 
   expect(mergeableStore.getValues()).toEqual({species: 'cat'});
+  expect(ignoredError).not.toHaveBeenCalled();
+});
+
+describe.each([
+  ['Store', createStore],
+  ['MergeableStore', createMergeableStore],
+] as const)('%s', (_name, createStoreOrMergeableStore) => {
+  test('loads initial content when nothing has been saved', async () => {
+    const dbName = 'nothingSaved' + Math.random();
+    const ignoredError = vi.fn();
+    const store = createStoreOrMergeableStore();
+    const persister = createIndexedDbPersister(
+      store,
+      dbName,
+      0.01,
+      ignoredError,
+    );
+
+    await persister.startAutoPersisting([{}, {species: 'dog'}]);
+    expect(store.getValues()).toEqual({species: 'dog'});
+    expect(persister.isAutoLoading()).toBe(true);
+    await pause();
+    expect(ignoredError).not.toHaveBeenCalled();
+
+    const db = await openDB(dbName);
+    expect(db.version).toBe(3);
+    expect([...db.objectStoreNames]).toEqual(['m', 't', 'v']);
+    db.close();
+
+    const store2 = createStoreOrMergeableStore();
+    await createIndexedDbPersister(store2, dbName).load();
+    expect(store2.getValues()).toEqual({species: 'dog'});
+
+    await persister.destroy();
+  });
+
+  test('autoLoads what is saved after nothing had been', async () => {
+    const dbName = 'nothingSaved' + Math.random();
+    const ignoredError = vi.fn();
+    const store = createStoreOrMergeableStore();
+    const persister = createIndexedDbPersister(
+      store,
+      dbName,
+      0.01,
+      ignoredError,
+    );
+
+    await persister.startAutoLoad();
+    expect(persister.isAutoLoading()).toBe(true);
+    await createIndexedDbPersister(
+      createStoreOrMergeableStore().setValue('species', 'cat'),
+      dbName,
+    ).save();
+    await waitFor(() => expect(store.getValues()).toEqual({species: 'cat'}));
+    expect(ignoredError).not.toHaveBeenCalled();
+
+    await persister.destroy();
+  });
 });
 
 const createIndexedDbMock = () => {
@@ -93,6 +157,7 @@ const createIndexedDbMock = () => {
   const db: any = {
     close: vi.fn(),
     createObjectStore: vi.fn(),
+    objectStoreNames: {contains: () => true},
     transaction: (_names: string[], mode: IDBTransactionMode) => {
       modes.push(mode);
       return transaction;
@@ -134,6 +199,7 @@ const createControlledIndexedDbMock = () => {
     };
     const db: any = {
       close: vi.fn(),
+      objectStoreNames: {contains: () => true},
       transaction: () => transaction,
     };
     const request: any = {result: db};
@@ -230,6 +296,21 @@ test('reports IndexedDB transaction aborts', async () => {
   await saving;
 
   expect(ignoredError.mock.calls[0][0].message).toBe('tinybase:11');
+});
+
+test('reports failed IndexedDB opens when loading', async () => {
+  const {request} = createIndexedDbMock();
+  const ignoredError = vi.fn();
+  const store = createStore();
+  const persister = createIndexedDbPersister(store, 'pets', 1, ignoredError);
+  const loading = persister.load([{}, {species: 'dog'}]);
+  await pause(0);
+  request.onerror();
+  await loading;
+
+  expect(ignoredError).toHaveBeenCalledOnce();
+  expect(ignoredError.mock.calls[0][0].message).toBe('tinybase:12');
+  expect(store.getValues()).toEqual({species: 'dog'});
 });
 
 test('reports blocked IndexedDB opens', async () => {
