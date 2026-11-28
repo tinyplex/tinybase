@@ -2,7 +2,15 @@ import 'fake-indexeddb/auto';
 import type {Store} from 'tinybase';
 import {createStore} from 'tinybase';
 import type {Persister} from 'tinybase/persisters';
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {
+  type Mock,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest';
 import {pause, waitFor} from '../../common/other.ts';
 import {
   ALL_JSON_VARIANTS,
@@ -40,14 +48,19 @@ describe.each(Object.entries(ALL_JSON_VARIANTS))(
     let db: any;
     let store: Store;
     let persister: Persister;
+    let ignoredError: Mock;
 
     beforeEach(async () => {
       db = await getOpenDatabase();
       store = createStore();
-      persister = await getPersister(store, db, {
-        mode: 'json',
-        autoLoadIntervalSeconds,
-      });
+      ignoredError = vi.fn();
+      persister = await getPersister(
+        store,
+        db,
+        {mode: 'json', autoLoadIntervalSeconds},
+        undefined,
+        ignoredError,
+      );
     });
 
     afterEach(async () => {
@@ -394,11 +407,13 @@ describe.each(Object.entries(ALL_JSON_VARIANTS))(
       test('nothing', async () => {
         await persister.load();
         expect(store.getContent()).toEqual([{}, {}]);
+        expect(ignoredError).not.toHaveBeenCalled();
       });
 
       test('defaulted', async () => {
         await persister.load([{t1: {r1: {c1: 1}}}, {v1: 1}]);
         expect(store.getContent()).toEqual([{t1: {r1: {c1: 1}}}, {v1: 1}]);
+        expect(ignoredError).not.toHaveBeenCalled();
       });
 
       test('broken', async () => {
@@ -429,6 +444,8 @@ describe.each(Object.entries(ALL_JSON_VARIANTS))(
         });
         await persister.load([{t1: {r1: {c1: 1}}}, {v1: 1}]);
         expect(store.getContent()).toEqual([{t1: {r1: {c1: 1}}}, {v1: 1}]);
+        expect(ignoredError).toHaveBeenCalledOnce();
+        expect(ignoredError.mock.calls[0][0]).toBeInstanceOf(SyntaxError);
       });
 
       test('tables', async () => {

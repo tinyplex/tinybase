@@ -10,6 +10,7 @@ import {
   jsonParseWithUndefined,
   jsonStringWithUndefined,
 } from '../../../common/json.ts';
+import {ifNotNullish} from '../../../common/other.ts';
 import {createCustomPersister} from '../create.ts';
 import {DatabaseTransaction, getCommandFunctions} from './commands.ts';
 import {
@@ -66,10 +67,11 @@ export const createJsonPersister = <
   const getPersisted = (): Promise<PersistedContent<Persist>> =>
     transaction(async () => {
       await refreshSchema();
-      return jsonParseWithUndefined(
-        ((await loadTable(storeTableName, storeIdColumnName))[SINGLE_ROW_ID]?.[
+      return ifNotNullish(
+        (await loadTable(storeTableName, storeIdColumnName))[SINGLE_ROW_ID]?.[
           storeColumnName
-        ] as string) ?? 'null',
+        ] as string,
+        jsonParseWithUndefined,
       );
     });
 

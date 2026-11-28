@@ -17,6 +17,7 @@ import {
   jsonStringWithUndefined,
 } from '../../common/json.ts';
 import {
+  ifNotNullish,
   isString,
   isUndefined,
   startInterval,
@@ -62,8 +63,9 @@ export const createSupabasePersister = ((
     if (error) {
       throw error;
     }
-    return jsonParseWithUndefined(
-      ((data as any)?.[storeColumnName] as string) ?? 'null',
+    return ifNotNullish(
+      (data as any)?.[storeColumnName] as string,
+      jsonParseWithUndefined,
     );
   };
 

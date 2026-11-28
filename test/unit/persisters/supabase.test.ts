@@ -111,10 +111,46 @@ test('uses the same JSON serialization as the SQL Persisters', async () => {
 });
 
 test('loads nothing when the row is absent', async () => {
+  const onIgnoredError = vi.fn();
   const store = createStore().setValue('species', 'dog');
-  await createSupabasePersister(store, getSupabase({tinybase: {}})).load();
+  await createSupabasePersister(
+    store,
+    getSupabase({tinybase: {}}),
+    undefined,
+    onIgnoredError,
+  ).load();
 
   expect(store.getValues()).toEqual({species: 'dog'});
+  expect(onIgnoredError).not.toHaveBeenCalled();
+});
+
+test('loads initial content when the row is absent', async () => {
+  const onIgnoredError = vi.fn();
+  const store = createStore();
+  await createSupabasePersister(
+    store,
+    getSupabase({tinybase: {}}),
+    undefined,
+    onIgnoredError,
+  ).load([{}, {species: 'dog'}]);
+
+  expect(store.getValues()).toEqual({species: 'dog'});
+  expect(onIgnoredError).not.toHaveBeenCalled();
+});
+
+test('reports corrupt content', async () => {
+  const onIgnoredError = vi.fn();
+  const store = createStore();
+  await createSupabasePersister(
+    store,
+    getSupabase({tinybase: {_: {_id: '_', store: '[{"pets":}]'}}}),
+    undefined,
+    onIgnoredError,
+  ).load([{}, {species: 'dog'}]);
+
+  expect(store.getValues()).toEqual({species: 'dog'});
+  expect(onIgnoredError).toHaveBeenCalledOnce();
+  expect(onIgnoredError.mock.calls[0][0]).toBeInstanceOf(SyntaxError);
 });
 
 test('ignores errors when the table is missing', async () => {
