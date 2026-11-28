@@ -19,7 +19,7 @@ import {
   jsonParseWithUndefined,
   jsonStringWithUndefined,
 } from '../../common/json.ts';
-import {addEventListener, WINDOW} from '../../common/other.ts';
+import {addEventListener, ifNotNullish, WINDOW} from '../../common/other.ts';
 import {STORAGE} from '../../common/strings.ts';
 import {createCustomPersister} from '../common/create.ts';
 
@@ -36,7 +36,7 @@ const createStoragePersister = (
 ): Persister<PersistsType.StoreOrMergeableStore> => {
   const getPersisted = async (): Promise<
     PersistedContent<PersistsType.StoreOrMergeableStore>
-  > => jsonParseWithUndefined(storage.getItem(storageName) as string);
+  > => ifNotNullish(storage.getItem(storageName), jsonParseWithUndefined);
 
   const setPersisted = async (
     getContent: () => PersistedContent<PersistsType.StoreOrMergeableStore>,

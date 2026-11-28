@@ -1,9 +1,10 @@
-import {createStore} from 'tinybase';
+import {createMergeableStore, createStore} from 'tinybase';
 import {
   createLocalPersister,
   createOpfsPersister,
+  createSessionPersister,
 } from 'tinybase/persisters/persister-browser';
-import {expect, test, vi} from 'vitest';
+import {describe, expect, test, vi} from 'vitest';
 
 test('closes successful OPFS writes', async () => {
   const writable = {
@@ -93,4 +94,61 @@ test('contains storage ignored-error handler failures', async () => {
 
   expect(ignoredError).toHaveBeenCalledOnce();
   await persister.destroy();
+});
+
+describe.each([
+  ['local', createLocalPersister, localStorage],
+  ['session', createSessionPersister, sessionStorage],
+] as const)('%s storage', (_name, createPersister, storage) => {
+  describe.each([
+    ['Store', createStore],
+    ['MergeableStore', createMergeableStore],
+  ] as const)('%s', (_storeName, createStoreOrMergeableStore) => {
+    test('loads initial content when nothing has been saved', async () => {
+      const storageName = 'nothing-saved' + Math.random();
+      const ignoredError = vi.fn();
+      const store = createStoreOrMergeableStore();
+      const persister = createPersister(store, storageName, ignoredError);
+
+      await persister.startAutoPersisting([{}, {species: 'dog'}]);
+
+      expect(ignoredError).not.toHaveBeenCalled();
+      expect(store.getValues()).toEqual({species: 'dog'});
+      expect(storage.getItem(storageName)).not.toBeNull();
+      await persister.destroy();
+      storage.removeItem(storageName);
+    });
+
+    test('reports corrupt content', async () => {
+      const storageName = 'corrupt' + Math.random();
+      storage.setItem(storageName, '{');
+      const ignoredError = vi.fn();
+      const store = createStoreOrMergeableStore();
+      const persister = createPersister(store, storageName, ignoredError);
+
+      await persister.startAutoPersisting([{}, {species: 'dog'}]);
+
+      expect(ignoredError).toHaveBeenCalledOnce();
+      expect(ignoredError.mock.calls[0][0]).toBeInstanceOf(SyntaxError);
+      expect(store.getValues()).toEqual({species: 'dog'});
+      await persister.destroy();
+      storage.removeItem(storageName);
+    });
+
+    test('reports content that is not an array', async () => {
+      const storageName = 'not-array' + Math.random();
+      storage.setItem(storageName, 'null');
+      const ignoredError = vi.fn();
+      const store = createStoreOrMergeableStore();
+      const persister = createPersister(store, storageName, ignoredError);
+
+      await persister.startAutoPersisting([{}, {species: 'dog'}]);
+
+      expect(ignoredError).toHaveBeenCalledOnce();
+      expect(ignoredError.mock.calls[0][0].message).toBe('tinybase:1:null');
+      expect(store.getValues()).toEqual({species: 'dog'});
+      await persister.destroy();
+      storage.removeItem(storageName);
+    });
+  });
 });
