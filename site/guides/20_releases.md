@@ -78,6 +78,21 @@ how to persist a MergeableStore with them.
   and if clients are authorized, nothing more that it writes is accepted. If
   sending to a client fails in any other way, the error now goes to the
   onIgnoredError method, and the others are still sent the change.
+- A LocalPersister or SessionPersister that loads from a key that nothing has
+  been saved to now finds nothing there, and so uses any initial content it is
+  given, without reporting an error. Until now, it read the missing key as
+  `null`, and passed error code 1 to its `onIgnoredError` handler before using
+  the initial content anyway. So an app that treated any such error as a failed
+  load did so for every first-time visitor. A database Persister in JSON mode,
+  and the SupabasePersister, did the same when nothing had been saved yet.
+- An IndexedDbPersister that loads from a database that nothing has been saved
+  to now finds nothing there, without reporting an error. Until now, since only
+  saving creates the object stores that it reads, it passed a `NotFoundError`
+  to its `onIgnoredError` handler. It also failed to start loading
+  automatically from such a database, and so never heard of what was saved
+  there later, by another tab for example. A MergeableStore loading from a
+  database that was created before the IndexedDbPersister could persist one
+  had the same error.
 
 ---
 
