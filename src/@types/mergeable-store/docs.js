@@ -774,6 +774,9 @@
    * The getTransactionMergeableChanges method returns the net meaningful
    * changes that have been made to a MergeableStore during a transaction.
    *
+   * These include any newer stamps that it merged, even those that leave its
+   * content the same.
+   *
    * The method is generally intended to be used internally within TinyBase
    * itself and the return type is assumed to be opaque to applications that use
    * it.

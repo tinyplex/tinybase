@@ -286,6 +286,12 @@ seed. A bug that a suite finds, but that is not yet fixed, is kept as a
 `KNOWN BUG`. Remove both along with the bug. Before trusting a suite that was
 newly widened, revert the fix it is meant to cover and check that it fails.
 
+What a MergeableStore reports as the changes of a transaction is all that a
+Persister saves, and all that a Synchronizer sends, while saving automatically.
+So whatever changes a stamp must be reported, even if the content stays the
+same. The fuzz suites check this by giving each MergeableStore a replica that
+receives nothing but those changes, and must always match it, stamps included.
+
 A module that derives data from a Store and must catch up after a transaction,
 however it ends (committed, rolled back, or thrown), can use the Store's
 protected `_[11]` method. It queues a callback for when the transaction under

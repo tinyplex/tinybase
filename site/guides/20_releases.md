@@ -63,6 +63,21 @@ how to persist a MergeableStore with them.
   persisted, is kept. Likewise, data that the `createPersisterForPath` function
   of the createWsServer function adds to a server's MergeableStore is now
   merged with what is persisted, rather than overwritten.
+- A MergeableStore that merges newer stamps now reports them as changes, even
+  if its content stays the same. That is so when a Cell or Value is set to what
+  it already was, or when one that was never there is deleted. Until now, a
+  Persister did not save these stamps automatically. Once reloaded, an older
+  change could then replace a newer one, or bring back something deleted, until
+  a MergeableStore that still had the newer stamp synchronized again. Nor were
+  they passed on between the Synchronizers of one MergeableStore.
+- A WsServerDurableObject no longer lets a client whose WebSocket is closing
+  stop changes from reaching other clients. It closes the WebSocket of a client
+  that sends something invalid, as may a subclass, but that stays listed until
+  the client answers, which it may never do. Until now, sending to it threw an
+  error, so clients listed after it missed the change. It is now sent nothing,
+  and if clients are authorized, nothing more that it writes is accepted. If
+  sending to a client fails in any other way, the error now goes to the
+  onIgnoredError method, and the others are still sent the change.
 
 ---
 
