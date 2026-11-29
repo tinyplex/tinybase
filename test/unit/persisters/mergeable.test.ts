@@ -154,6 +154,28 @@ describe.each(
     expect(persister.isAutoSaving()).toEqual(false);
   });
 
+  test('autoSaves merged stamps that change no content', async () => {
+    store.setTables({t1: {r1: {c1: 1}}}).setValues({v1: 1});
+    await persister.startAutoSave();
+    await pause(persistable.autoLoadPause);
+    expect(persister.getStats()).toEqual({loads: 0, saves: 1});
+
+    const otherStore = createMergeableStore('s2', getNow);
+    otherStore.setTables({t1: {r1: {c1: 1}}}).setValues({v1: 1});
+    store.applyMergeableChanges(otherStore.getMergeableContent());
+    await pause(persistable.autoLoadPause);
+    await expectPersistedContent(location, store.getMergeableContent());
+    expect(persister.getStats()).toEqual({loads: 0, saves: 2});
+
+    otherStore.setCell('t1', 'r1', 'c2', 2).delCell('t1', 'r1', 'c2', true);
+    otherStore.setValue('v2', 2).delValue('v2');
+    store.applyMergeableChanges(otherStore.getMergeableContent());
+    await pause(persistable.autoLoadPause);
+    await expectPersistedContent(location, store.getMergeableContent());
+    expect(persister.getStats()).toEqual({loads: 0, saves: 3});
+    expect(store.getContent()).toEqual([{t1: {r1: {c1: 1}}}, {v1: 1}]);
+  });
+
   test('autoSaves without race', async () => {
     if (name == 'file') {
       store.setTables({t1: {r1: {c1: 1}}});

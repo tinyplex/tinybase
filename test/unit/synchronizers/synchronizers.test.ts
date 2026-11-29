@@ -370,6 +370,52 @@ test('Synchronizer tells a peer that saves of what it lacks', async () => {
   await synchronizer2.destroy();
 });
 
+test('Synchronizers relay merged stamps that change no content', async () => {
+  const [store1, store2, store3] = ['s1', 's2', 's3'].map((storeId) =>
+    createMergeableStore(storeId, getNow),
+  );
+  const synchronizers = [
+    createBroadcastChannelSynchronizer(store1, 'relay1'),
+    createBroadcastChannelSynchronizer(store2, 'relay1'),
+    createBroadcastChannelSynchronizer(store2, 'relay2'),
+    createBroadcastChannelSynchronizer(store3, 'relay2'),
+  ];
+  for (const synchronizer of synchronizers) {
+    await synchronizer.startSync();
+  }
+  store1.setCell('t1', 'r1', 'c1', 1).setValue('v1', 1);
+  await pause();
+  expect(store3.getMergeableContent()).toEqual(store1.getMergeableContent());
+
+  store1.transaction(() =>
+    store1
+      .setCell('t1', 'r1', 'c1', 2)
+      .setCell('t1', 'r1', 'c1', 1)
+      .setCell('t1', 'r1', 'c2', 2)
+      .delCell('t1', 'r1', 'c2', true)
+      .setValue('v1', 2)
+      .setValue('v1', 1)
+      .setValue('v2', 2)
+      .delValue('v2'),
+  );
+  await pause();
+  expect(store2.getMergeableContent()).toEqual(store1.getMergeableContent());
+  expect(store3.getMergeableContent()).toEqual(store1.getMergeableContent());
+  expect(store3.getContent()).toEqual([{t1: {r1: {c1: 1}}}, {v1: 1}]);
+
+  const sent = synchronizers.map((synchronizer) =>
+    synchronizer.getSynchronizerStats(),
+  );
+  await pause();
+  expect(
+    synchronizers.map((synchronizer) => synchronizer.getSynchronizerStats()),
+  ).toEqual(sent);
+
+  for (const synchronizer of synchronizers) {
+    await synchronizer.destroy();
+  }
+});
+
 test('Synchronizer reports changes too far ahead of its clock', async () => {
   const errors: Error[] = [];
   const store1 = createMergeableStore('s1', () => getNow() + 600000);

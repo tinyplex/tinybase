@@ -634,6 +634,82 @@ describe('getTransactionMergeableChanges', () => {
     store.setCell('t1', 'r1', 'c1', 1).setValue('v1', 1);
     expect(store.getTransactionMergeableChanges(true)).toMatchSnapshot();
   });
+
+  describe('When merging', () => {
+    const NO_CHANGES = [[{}], [{}], 1];
+    let otherStore: MergeableStore;
+    let changes: MergeableChanges[];
+
+    beforeEach(() => {
+      otherStore = createMergeableStore('s2', getNow);
+      changes = [];
+      store.addDidFinishTransactionListener(() =>
+        changes.push(store.getTransactionMergeableChanges()),
+      );
+    });
+
+    const merge = () => {
+      store.applyMergeableChanges(otherStore.getMergeableContent());
+      return changes.at(-1);
+    };
+
+    test('Newer stamps of the same Cell and Value', () => {
+      otherStore.setCell('t1', 'r1', 'c1', 1).setValue('v1', 1);
+      merge();
+      otherStore.setCell('t1', 'r1', 'c1', 2).setCell('t1', 'r1', 'c1', 1);
+      otherStore.setValue('v1', 2).setValue('v1', 1);
+      expect(merge()).toEqual([
+        [{t1: [{r1: [{c1: [1, time(0, 3, 's2')]}]}]}],
+        [{v1: [1, time(0, 5, 's2')]}],
+        1,
+      ]);
+    });
+
+    test('Deletion of a Cell and Value that were never there', () => {
+      otherStore.setCell('t1', 'r1', 'c1', 1).delCell('t1', 'r1', 'c1', true);
+      otherStore.setValue('v1', 1).delValue('v1');
+      expect(merge()).toEqual([
+        [{t1: [{r1: [{c1: [undefined, time(0, 1, 's2')]}]}]}],
+        [{v1: [undefined, time(0, 3, 's2')]}],
+        1,
+      ]);
+      expect(store.getContent()).toEqual([{}, {}]);
+    });
+
+    test('Nothing, the second time', () => {
+      otherStore.setCell('t1', 'r1', 'c1', 1).delCell('t1', 'r1', 'c1', true);
+      otherStore.setCell('t1', 'r2', 'c1', 1).setValue('v1', 1);
+      expect(merge()).not.toEqual(NO_CHANGES);
+      expect(merge()).toEqual(NO_CHANGES);
+    });
+
+    test('Nothing, for older stamps', async () => {
+      otherStore.setCell('t1', 'r1', 'c1', 1).setValue('v1', 1);
+      await pause(1);
+      store.setCell('t1', 'r1', 'c1', 1).setValue('v1', 1);
+      expect(merge()).toEqual(NO_CHANGES);
+    });
+
+    test('Nothing, for the same default content', () => {
+      store.setDefaultContent([{t1: {r1: {c1: 1}}}, {v1: 1}]);
+      otherStore.setDefaultContent([{t1: {r1: {c1: 1}}}, {v1: 1}]);
+      expect(merge()).toEqual(NO_CHANGES);
+      expect(merge()).toEqual(NO_CHANGES);
+    });
+
+    test('Nothing, once rolled back', () => {
+      store.setCell('t1', 'r1', 'c1', 1).setValue('v1', 1);
+      const content = store.getMergeableContent();
+      otherStore.applyMergeableChanges(content);
+      otherStore.setCell('t1', 'r1', 'c1', 2).setCell('t1', 'r1', 'c1', 1);
+      otherStore.setValue('v1', 2).setValue('v1', 1);
+      store.transaction(merge, () => true);
+      expect(store.getMergeableContent()).toEqual(content);
+      store.setCell('t2', 'r2', 'c2', 2);
+      expect(Object.keys(changes.at(-1)![0][0])).toEqual(['t2']);
+      expect(changes.at(-1)![1]).toEqual([{}]);
+    });
+  });
 });
 
 describe('applyMergeableChanges/setMergeableContent', () => {

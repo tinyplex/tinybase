@@ -111,6 +111,50 @@ test('fragmented mode autosaves full changed row records', async () => {
   await persister2.destroy();
 });
 
+test('fragmented mode keeps merged stamps alone', async () => {
+  const store = createMergeableStore('s1', getNow);
+  const sqlStorage = createSqlStorage();
+  const persister = createDurableObjectSqlStoragePersister(store, sqlStorage, {
+    mode: 'fragmented',
+  });
+  store.setCell('pets', 'fido', 'species', 'dog').setValue('open', true);
+  await persister.startAutoSave();
+  await pause();
+
+  const olderStore = createMergeableStore('older', getNow);
+  olderStore.setCell('pets', 'fido', 'species', 'cat').setValue('open', false);
+  olderStore.setCell('pets', 'felix', 'species', 'cat');
+  olderStore.setValue('employees', 1);
+  await pause();
+
+  const newerStore = createMergeableStore('newer', getNow);
+  newerStore.setCell('pets', 'fido', 'species', 'dog').setValue('open', true);
+  newerStore.setCell('pets', 'felix', 'species', 'cat');
+  newerStore.delCell('pets', 'felix', 'species', true);
+  newerStore.setValue('employees', 2).delValue('employees');
+  store.applyMergeableChanges(newerStore.getMergeableContent());
+  await pause();
+
+  // As if the Durable Object had been evicted, and was then woken by a client
+  // that had been offline since before the newer changes.
+  const store2 = createMergeableStore('s2', getNow);
+  const persister2 = createDurableObjectSqlStoragePersister(
+    store2,
+    sqlStorage,
+    {mode: 'fragmented'},
+  );
+  await persister2.load();
+  expect(store2.getMergeableContent()).toEqual(store.getMergeableContent());
+  store2.applyMergeableChanges(olderStore.getMergeableContent());
+  expect(store2.getContent()).toEqual([
+    {pets: {fido: {species: 'dog'}}},
+    {open: true},
+  ]);
+
+  await persister.destroy();
+  await persister2.destroy();
+});
+
 test('fragmented mode loads and cleans up legacy cell rows', async () => {
   const store = createMergeableStore('s1', getNow);
   const sqlStorage = createSqlStorage();

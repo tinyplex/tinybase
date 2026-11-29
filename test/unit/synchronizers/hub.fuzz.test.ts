@@ -20,7 +20,9 @@ import {check, code, expectSame, forEachSeed} from '../common/fuzz.ts';
 // Once every client is online and the network is quiet, every client must have
 // the server's content, and the server's content must be what a MergeableStore
 // gets by merging every change that a client was allowed to make. A staff
-// client, which is never refused, must also have the server's stamps.
+// client, which is never refused, must also have the server's stamps. And the
+// changes that the server reported, which are all that its Persister is given
+// to save, must make up everything that it has.
 //
 //   FUZZ_RUNS=500 npx vitest run --project unit-synchronizers \
 //     test/unit/synchronizers/hub.fuzz.test.ts
@@ -148,6 +150,15 @@ const fuzz = async (random: Random, trace: Trace): Promise<void> => {
   const serverStore = createMergeableStore(
     'server',
     () => Date.now() + SERVER_CLOCK_OFFSET,
+  );
+  const serverReplica = createMergeableStore(
+    'serverReplica',
+    () => Date.now() + 240000,
+  );
+  serverStore.addDidFinishTransactionListener(() =>
+    serverReplica.applyMergeableChanges(
+      serverStore.getTransactionMergeableChanges(),
+    ),
   );
   const webSocketServer = new EventEmitter() as any;
   webSocketServer.close = (callback: () => void) => callback();
@@ -396,6 +407,12 @@ const fuzz = async (random: Random, trace: Trace): Promise<void> => {
       );
     }
   });
+
+  expectSame(
+    serverReplica.getMergeableContent(),
+    serverStore.getMergeableContent(),
+    'content, stamps and hashes of the server, and of its changes',
+  );
 
   const merged = createMergeableStore('merged', () => Date.now() + 240000);
   random

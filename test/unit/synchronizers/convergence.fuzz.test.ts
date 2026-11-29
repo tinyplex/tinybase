@@ -18,6 +18,8 @@ import {check, code, expectSame, forEachSeed} from '../common/fuzz.ts';
 // same content, with the same stamps and hashes. That content must also be what
 // a MergeableStore gets by being given every change that any peer ever made,
 // in an order that has nothing to do with the order in which they were made.
+// And the changes that each peer reported, which are all that a Persister of
+// its own would be given to save, must make up everything that it has.
 //
 // A peer that loads takes what it lacks from whichever peer answers first,
 // which may itself be behind. That is enough because a peer that saves is told
@@ -64,6 +66,7 @@ type Packet = [
 type Peer = {
   readonly peerId: Id;
   readonly store: MergeableStore;
+  readonly replica: MergeableStore;
   readonly synchronizer: Synchronizer;
 };
 
@@ -110,9 +113,15 @@ const fuzz = async (
 
   const peers: Peer[] = PEERS.map(([peerId, clockOffset]) => {
     const store = createMergeableStore(peerId, () => Date.now() + clockOffset);
-    store.addDidFinishTransactionListener(() =>
-      allChanges.push(structuredClone(store.getTransactionMergeableChanges())),
+    const replica = createMergeableStore(
+      peerId + 'Replica',
+      () => Date.now() + 240000,
     );
+    store.addDidFinishTransactionListener(() => {
+      const changes = structuredClone(store.getTransactionMergeableChanges());
+      allChanges.push(changes);
+      replica.applyMergeableChanges(changes);
+    });
     const synchronizer = createCustomSynchronizer(
       store,
       (toPeerId, requestId, message, body) => {
@@ -133,7 +142,7 @@ const fuzz = async (
       undefined,
       (error) => errors.push(error.message),
     );
-    return {peerId, store, synchronizer};
+    return {peerId, store, replica, synchronizer};
   });
 
   // Delivers some of the packets that are waiting. Those of one connection
@@ -291,6 +300,14 @@ const fuzz = async (
       `hashes of ${peerId} and ${first.peerId}`,
     );
   });
+
+  peers.forEach(({peerId, store, replica}) =>
+    expectSame(
+      replica.getMergeableContent(),
+      store.getMergeableContent(),
+      `content, stamps and hashes of ${peerId}, and of its changes`,
+    ),
+  );
 
   const merged = createMergeableStore('merged', () => Date.now() + 240000);
   random

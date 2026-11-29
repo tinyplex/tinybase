@@ -237,6 +237,21 @@ export const createMergeableStore = ((
     return mergeableStore as MergeableStore;
   };
 
+  const touchCell = (tableId: Id, rowId: Id, cellId: Id): void => {
+    setAdd(
+      mapEnsure(
+        mapEnsure(touchedCells, tableId, mapNew<Id, IdSet>),
+        rowId,
+        setNew<Id>,
+      ),
+      cellId,
+    );
+  };
+
+  const touchValue = (valueId: Id): void => {
+    setAdd(touchedValues, valueId);
+  };
+
   const saveStamp = <Thing>(stamp: Stamp<Thing, true>): void => {
     const [thing, hlc, hash] = stamp;
     arrayPush(rollbackStampActions, () => {
@@ -302,6 +317,7 @@ export const createMergeableStore = ((
               objNew,
             ),
             isContent,
+            (cellId) => touchCell(tableId, rowId, cellId),
           );
 
           tableHash ^= isContent
@@ -340,6 +356,7 @@ export const createMergeableStore = ((
       valuesStampMap,
       valuesChanges,
       isContent,
+      touchValue,
     );
 
     seenHlc(getLatestHlc(tablesHlc, valuesHlc));
@@ -353,6 +370,7 @@ export const createMergeableStore = ((
     thingsStampMap: StampMap<Stamp<Thing, true>>,
     thingsChanges: {[thingId: Id]: Thing},
     isContent: 0 | 1,
+    touchThing: (thingId: Id) => void,
   ): [thingsHlc: Hlc, oldThingsHash: number, newThingsHash: number] => {
     const [
       thingsObj,
@@ -391,6 +409,12 @@ export const createMergeableStore = ((
           );
           thingStampMap[0] = encodedThing;
           objSet(thingsChanges, thingId, thing);
+          // A newer stamp must be saved and sent on, even when the Store sees
+          // no change: for the same thing, or the deletion of one never there.
+          // But things without one, like defaults, would be so endlessly.
+          if (thingHlc > oldThingHlc) {
+            touchThing(thingId);
+          }
           thingsHash ^= isContent
             ? 0
             : addOrRemoveHash(
@@ -445,14 +469,7 @@ export const createMergeableStore = ((
     mutating: 0 | 1,
     defaulted: 0 | 1,
   ) => {
-    setAdd(
-      mapEnsure(
-        mapEnsure(touchedCells, tableId, mapNew<Id, IdSet>),
-        rowId,
-        setNew<Id>,
-      ),
-      cellId,
-    );
+    touchCell(tableId, rowId, cellId);
     if (listeningToRawStoreChanges || mutating) {
       if (mutating) {
         mutated = 1;
@@ -489,7 +506,7 @@ export const createMergeableStore = ((
     mutating: 0 | 1,
     defaulted: 0 | 1,
   ) => {
-    setAdd(touchedValues, valueId);
+    touchValue(valueId);
     if (listeningToRawStoreChanges || mutating) {
       if (mutating) {
         mutated = 1;
