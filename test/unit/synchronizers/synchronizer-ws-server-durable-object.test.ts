@@ -10,13 +10,19 @@ import {getTimeFunctions} from '../common/mergeable.ts';
 const [reset, getNow, pause] = getTimeFunctions();
 
 // The Durable Object's side of a WebSocket, which delivers what it sends to the
-// client's side once the two are linked.
+// client's side once the two are linked. As in the Workers runtime, one that
+// the Durable Object closes can no longer send, but is still listed among its
+// WebSockets until the client answers.
 class MockServerSocket {
   peer?: MockClientSocket;
   queue: string[] = [];
   attachment: any;
+  readyState = 1;
 
   send(payload: string) {
+    if (this.readyState != 1) {
+      throw new TypeError('Cannot send after close');
+    }
     if (this.peer) {
       this.peer.receive(payload);
     } else {
@@ -32,7 +38,9 @@ class MockServerSocket {
     return this.attachment;
   }
 
-  close() {}
+  close() {
+    this.readyState = 2;
+  }
 }
 
 // The client's side of a WebSocket, as used by a WsSynchronizer.
@@ -72,6 +80,7 @@ class MockClientSocket {
   close() {
     if (this.readyState != this.CLOSED) {
       this.readyState = this.CLOSED;
+      this.server.close();
       this.durableObject.webSocketClose!(this.server as any, 1000, '', true);
       this.removeSocket();
       (this.#listeners.close ?? []).forEach((listener) => listener({}));
@@ -421,6 +430,120 @@ test('clients cannot reach each other directly', async () => {
   expect(received).toEqual([]);
   expect(store1.getTables()).toEqual({});
 });
+
+describe.each([
+  ['relay', RelayDurableObject],
+  ['hub', HubDurableObject],
+])('a client that is being closed, %s', (_, DurableObjectClass) => {
+  const url = URL_BASE + '?role=staff';
+
+  test.each([0, 1, 2])(
+    'does not stop changes reaching the others, client %d',
+    async (closing) => {
+      const [durableObject, state] =
+        await createDurableObject(DurableObjectClass);
+      const stores: MergeableStore[] = [];
+      for (let client = 0; client < 3; client++) {
+        stores.push((await openClient(durableObject, state, url))[0]);
+      }
+      const [closingStore] = stores.splice(closing, 1);
+      state.sockets[closing][0].close();
+
+      stores[0].setValue('open', true);
+      await pause();
+      stores[1].setValue('employees', 2);
+      await pause();
+      stores.forEach((store) =>
+        expect(store.getValues()).toEqual({open: true, employees: 2}),
+      );
+      expect(closingStore.getValues()).toEqual({});
+    },
+  );
+
+  test('includes one that sent something invalid', async () => {
+    const [durableObject, state] =
+      await createDurableObject(DurableObjectClass);
+    const [store1] = await openClient(durableObject, state, url);
+    const [, invalidSocket] = await connect(durableObject, state, url);
+    const [store3] = await openClient(durableObject, state, url);
+    invalidSocket!.send('\n["r1",99,""]');
+    expect(state.sockets[1][0].readyState).toEqual(2);
+
+    store1.setValue('open', true);
+    await pause();
+    store3.setValue('employees', 2);
+    await pause();
+    expect(store1.getValues()).toEqual({open: true, employees: 2});
+    expect(store3.getValues()).toEqual({open: true, employees: 2});
+  });
+
+  test('keeps its id, and is on its path, until it answers', async () => {
+    const calls: [Id, number][] = [];
+    const [durableObject, state] = await createDurableObject(
+      class extends DurableObjectClass {
+        onPathId(pathId: Id, addedOrRemoved: number) {
+          calls.push([pathId, addedOrRemoved]);
+        }
+      },
+    );
+    const [, socket1] = await connect(durableObject, state, url, 'same');
+    const [, socket2] = await connect(durableObject, state, url);
+    state.sockets[0][0].close();
+    expect(await connect(durableObject, state, url, 'same')).toEqual([403]);
+
+    socket2!.close();
+    expect(calls).toEqual([['shop', 1]]);
+    socket1!.close();
+    expect(calls).toEqual([
+      ['shop', 1],
+      ['shop', -1],
+    ]);
+    expect((await connect(durableObject, state, url, 'same'))[0]).toBe(101);
+  });
+});
+
+test('a client that is being closed can write nothing', async () => {
+  const [durableObject, state] = await createDurableObject(HubDurableObject);
+  const url = URL_BASE + '?role=staff';
+  const [staffStore] = await openClient(durableObject, state, url);
+  const [closingStore] = await openClient(durableObject, state, url);
+  state.sockets[1][0].close();
+
+  closingStore.setValue('open', true);
+  await pause();
+  expect(staffStore.getValues()).toEqual({});
+  const [otherStore] = await openClient(durableObject, state, url);
+  expect(otherStore.getValues()).toEqual({});
+});
+
+test.each([RelayDurableObject, HubDurableObject])(
+  'a client that cannot be sent to does not stop the others',
+  async (DurableObjectClass) => {
+    const errors: string[] = [];
+    const [durableObject, state] = await createDurableObject(
+      class extends DurableObjectClass {
+        onIgnoredError(error: any) {
+          errors.push(error.message);
+        }
+      },
+    );
+    const url = URL_BASE + '?role=staff';
+    const [store1] = await openClient(durableObject, state, url);
+    await connect(durableObject, state, url);
+    const [store3] = await openClient(durableObject, state, url);
+    state.sockets[1][0].send = () => {
+      throw new Error('broken');
+    };
+
+    store1.setValue('open', true);
+    await pause();
+    store3.setValue('employees', 2);
+    await pause();
+    expect(store1.getValues()).toEqual({open: true, employees: 2});
+    expect(store3.getValues()).toEqual({open: true, employees: 2});
+    expect(new Set(errors)).toEqual(new Set(['broken']));
+  },
+);
 
 describe('client ids', () => {
   test.each([RelayDurableObject, HubDurableObject])(

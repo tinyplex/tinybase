@@ -12,11 +12,12 @@ import type {
 } from '../../@types/store/index.d.ts';
 import type {Receive} from '../../@types/synchronizers/index.d.ts';
 import type {ClientAccess} from '../../@types/synchronizers/synchronizer-ws-server/index.d.ts';
-import {arrayForEach, arrayMap} from '../../common/array.ts';
+import {arrayFilter, arrayForEach, arrayMap} from '../../common/array.ts';
 import {
   ERROR_SYNC_UNAUTHORIZED,
   errorNew,
   tryCatch,
+  tryCatchSync,
 } from '../../common/error.ts';
 import {weakMapNew} from '../../common/map.ts';
 import {objValues} from '../../common/obj.ts';
@@ -50,6 +51,7 @@ import {createCustomSynchronizer} from '../index.ts';
 const PATH_REGEX = /\/([^?]*)/;
 const SERVER_CLIENT_ID = 'S';
 const CONTENT_DIFF = 3;
+const WEB_SOCKET_OPEN = 1;
 const WRITABLE: ClientAccess = {};
 
 const getPathId = (request: Request): Id =>
@@ -116,8 +118,10 @@ export class WsServerDurableObject<Env = unknown>
               ? createServerChangesReceiver(
                   store,
                   (clientId) =>
-                    (this.#getClients(clientId)[0]?.deserializeAttachment() ??
-                      undefined) as ClientAccess | undefined,
+                    (this.#getOpenClients(
+                      clientId,
+                    )[0]?.deserializeAttachment() ?? undefined) as
+                      ClientAccess | undefined,
                   (tableId, rowId, cellId, cell, context) =>
                     this.canWriteCell(
                       this.getPathId(),
@@ -141,11 +145,13 @@ export class WsServerDurableObject<Env = unknown>
                       fromClientId,
                     ),
                   (clientId, changes) =>
-                    ifNotUndefined(this.#getClients(clientId)[0], (client) =>
-                      this.#sendPayloadsToClient(
-                        client,
-                        this.#getChangesPayloads(changes, getTransactionId()),
-                      ),
+                    ifNotUndefined(
+                      this.#getOpenClients(clientId)[0],
+                      (client) =>
+                        this.#sendPayloadsToClient(
+                          client,
+                          this.#getChangesPayloads(changes, getTransactionId()),
+                        ),
                     ),
                 )
               : [];
@@ -288,21 +294,33 @@ export class WsServerDurableObject<Env = unknown>
         if (fromClient) {
           this.#serverClientSend?.(forwardedPayload);
         }
-        arrayForEach(this.#getClients(), (otherClient) => {
+        arrayForEach(this.#getOpenClients(), (otherClient) => {
           if (otherClient != fromClient) {
-            otherClient.send(forwardedPayload);
+            this.#sendPayloadsToClient(otherClient, [forwardedPayload]);
           }
         });
       } else if (toClientId == SERVER_CLIENT_ID) {
         this.#serverClientSend?.(forwardedPayload);
       } else if (toClientId != fromClientId) {
-        this.#getClients(toClientId)[0]?.send(forwardedPayload);
+        ifNotUndefined(this.#getOpenClients(toClientId)[0], (client) =>
+          this.#sendPayloadsToClient(client, [forwardedPayload]),
+        );
       }
     });
   }
 
   #getClients(tag?: Id) {
     return this.ctx.getWebSockets(tag);
+  }
+
+  // Once the server closes a WebSocket, it is still listed until its client
+  // answers, which it may never do. Until then, its Id is still taken, but it
+  // can be sent nothing, and has no access if clients are authorized.
+  #getOpenClients(tag?: Id) {
+    return arrayFilter(
+      this.#getClients(tag),
+      ({readyState}) => readyState == WEB_SOCKET_OPEN,
+    );
   }
 
   #getChangesPayloads(
@@ -318,8 +336,12 @@ export class WsServerDurableObject<Env = unknown>
     );
   }
 
+  // Failing to send to one client must not stop the others being sent to.
   #sendPayloadsToClient(client: WebSocket, payloads: string[]) {
-    arrayForEach(payloads, (payload) => client.send(payload));
+    tryCatchSync(
+      () => arrayForEach(payloads, (payload) => client.send(payload)),
+      (error) => this.onIgnoredError(error),
+    );
   }
 
   // Each client is sent the changes as they need to be stamped for it, which
@@ -331,7 +353,7 @@ export class WsServerDurableObject<Env = unknown>
     exceptClientId?: Id,
   ) {
     let payloads: string[] | undefined;
-    arrayForEach(this.#getClients(), (client) => {
+    arrayForEach(this.#getOpenClients(), (client) => {
       const clientId = this.ctx.getTags(client)[0];
       if (clientId != exceptClientId) {
         const clientChanges = this.#getChangesForClient!(clientId, changes);
