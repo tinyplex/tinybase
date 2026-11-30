@@ -327,6 +327,126 @@
    */
   /// WsServer.getClientIds
   /**
+   * The getClientAccess method is used to get the ClientAccess object that the
+   * Authorize function returned for a client when it joined a path.
+   *
+   * This is useful for when you want to know which of a path's clients belong
+   * to a particular user - to close them, for example.
+   *
+   * If the WsServer was not given an Authorize function, this is an empty
+   * ClientAccess object.
+   * @param pathId The path that the client is on.
+   * @param clientId The Id of the client.
+   * @returns The ClientAccess object for the client, or `undefined` if there is
+   * no such client on the path, or if it is being closed and so no longer has
+   * any access.
+   * @example
+   * This example creates a WsServer that gives each client a context, and then
+   * gets the access of a client that has joined a path.
+   *
+   * ```js
+   * import {createMergeableStore} from 'tinybase';
+   * import {createWsSynchronizer} from 'tinybase/synchronizers/synchronizer-ws-client';
+   * import {createWsServer} from 'tinybase/synchronizers/synchronizer-ws-server';
+   * import {WebSocket, WebSocketServer} from 'ws';
+   *
+   * const getUser = (request) =>
+   *   new URL(request.url, 'http://localhost').searchParams.get('user');
+   *
+   * const server = createWsServer(new WebSocketServer({port: 8047}), {
+   *   authorize: (pathId, request) => ({context: {user: getUser(request)}}),
+   * });
+   *
+   * const synchronizer = await createWsSynchronizer(
+   *   createMergeableStore(),
+   *   new WebSocket('ws://localhost:8047/petShop?user=alice'),
+   * );
+   * await synchronizer.startSync();
+   *
+   * const [clientId] = server.getClientIds('petShop');
+   * console.log(server.getClientAccess('petShop', clientId));
+   * // -> {context: {user: 'alice'}}
+   *
+   * await synchronizer.destroy();
+   * await server.destroy();
+   * ```
+   * @category Getter
+   * @since v10.2.0
+   */
+  /// WsServer.getClientAccess
+  /**
+   * The closeClient method is used to close the WebSocket of a client that is
+   * on a path.
+   *
+   * The Authorize function is only called when a client joins a path. So if the
+   * client is later no longer allowed to be there, because its user has logged
+   * out, for example, use this method to close it. From then on, nothing that
+   * the client sends is used, even if it never answers, and it is sent nothing
+   * more. But until it does answer, or its connection is lost, the getClientIds
+   * method still returns its Id.
+   *
+   * If the WebSocket multiplexes several paths, this closes it for all of them.
+   *
+   * The client may try to connect again, as a ReconnectingWebSocket does. So
+   * before closing it, make sure that the Authorize function would now refuse
+   * it.
+   *
+   * This method does nothing if there is no such client on the path, or if it
+   * is already being closed.
+   * @param pathId The path that the client is on.
+   * @param clientId The Id of the client to close.
+   * @param code An optional WebSocket close code: either `1000`, or one from
+   * `3000` to `4999`.
+   * @param reason An optional reason, of up to 123 bytes, that the client can
+   * read.
+   * @returns A reference to the WsServer.
+   * @example
+   * This example creates a WsServer that only lets in users who are logged in.
+   * When one of them logs out, it closes that user's clients.
+   *
+   * ```js
+   * import {createMergeableStore} from 'tinybase';
+   * import {createWsSynchronizer} from 'tinybase/synchronizers/synchronizer-ws-client';
+   * import {createWsServer} from 'tinybase/synchronizers/synchronizer-ws-server';
+   * import {WebSocket, WebSocketServer} from 'ws';
+   *
+   * const users = new Set(['alice', 'bob']);
+   * const getUser = (request) =>
+   *   new URL(request.url, 'http://localhost').searchParams.get('user');
+   *
+   * const server = createWsServer(new WebSocketServer({port: 8047}), {
+   *   authorize: (pathId, request) =>
+   *     users.has(getUser(request))
+   *       ? {context: {user: getUser(request)}}
+   *       : undefined,
+   * });
+   *
+   * const webSocket = new WebSocket('ws://localhost:8047/petShop?user=alice');
+   * webSocket.on('close', (code, reason) => console.log(`${code}: ${reason}`));
+   * const synchronizer = await createWsSynchronizer(
+   *   createMergeableStore(),
+   *   webSocket,
+   * );
+   * await synchronizer.startSync();
+   *
+   * users.delete('alice');
+   * server.getClientIds('petShop').forEach((clientId) => {
+   *   const access = server.getClientAccess('petShop', clientId);
+   *   if (access?.context.user == 'alice') {
+   *     server.closeClient('petShop', clientId, 4001, 'Logged out');
+   *   }
+   * });
+   * // ...
+   * // -> '4001: Logged out'
+   *
+   * await synchronizer.destroy();
+   * await server.destroy();
+   * ```
+   * @category Authorization
+   * @since v10.2.0
+   */
+  /// WsServer.closeClient
+  /**
    * The addPathIdsListener method registers a listener function with the
    * WsServer that will be called whenever there is a change in the active paths
    * that a WsServer is handling.

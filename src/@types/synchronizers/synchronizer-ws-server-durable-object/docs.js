@@ -194,6 +194,92 @@
    */
   /// WsServerDurableObject.getClientIds
   /**
+   * The getClientAccess method is used to get the ClientAccess object that the
+   * authorize method returned for a client when it joined the path.
+   *
+   * This is useful for when you want to know which of the Durable Object's
+   * clients belong to a particular user - to close them, for example. Like the
+   * access itself, it survives the Durable Object hibernating.
+   *
+   * If clients are not authorized, this is an empty ClientAccess object.
+   * @param clientId The Id of the client.
+   * @returns The ClientAccess object for the client, or `undefined` if there is
+   * no such client, or if it is being closed and so no longer has any access.
+   * @example
+   * This example adds a method to a Durable Object that a Worker can call to
+   * see which users are connected.
+   *
+   * ```js ignore
+   * import {WsServerDurableObject} from 'tinybase/synchronizers/synchronizer-ws-server-durable-object';
+   *
+   * export class MyDurableObject extends WsServerDurableObject {
+   *   authorize(pathId, request) {
+   *     return {
+   *       context: {user: new URL(request.url).searchParams.get('user')},
+   *     };
+   *   }
+   *
+   *   getUsers() {
+   *     return this.getClientIds().map(
+   *       (clientId) => this.getClientAccess(clientId)?.context.user,
+   *     );
+   *   }
+   * }
+   * ```
+   * @category Getter
+   * @since v10.2.0
+   */
+  /// WsServerDurableObject.getClientAccess
+  /**
+   * The closeClient method is used to close a client's WebSocket.
+   *
+   * The authorize method is only called when a client joins the path. So if the
+   * client is later no longer allowed to be there, because its user has logged
+   * out, for example, use this method to close it. From then on, nothing that
+   * the client sends is used, even if it never answers, and it is sent nothing
+   * more. But until it does answer, or its connection is lost, the getClientIds
+   * method still returns its Id.
+   *
+   * The client may try to connect again, as a ReconnectingWebSocket does. So
+   * before closing it, make sure that the authorize method would now refuse it.
+   *
+   * This method does nothing if there is no such client, or if it is already
+   * being closed.
+   * @param clientId The Id of the client to close.
+   * @param code An optional WebSocket close code: either `1000`, or one from
+   * `3000` to `4999`.
+   * @param reason An optional reason, of up to 123 bytes, that the client can
+   * read.
+   * @example
+   * This example adds a method to a Durable Object that a Worker can call when
+   * a user logs out, which closes each of that user's clients. The user's token
+   * must already have been revoked, so that they cannot join again.
+   *
+   * ```js ignore
+   * import {WsServerDurableObject} from 'tinybase/synchronizers/synchronizer-ws-server-durable-object';
+   *
+   * export class MyDurableObject extends WsServerDurableObject {
+   *   async authorize(pathId, request) {
+   *     const user = await this.env.TOKENS.get(
+   *       new URL(request.url).searchParams.get('token'),
+   *     );
+   *     return user ? {context: {user}} : undefined;
+   *   }
+   *
+   *   closeUser(user) {
+   *     this.getClientIds().forEach((clientId) => {
+   *       if (this.getClientAccess(clientId)?.context.user == user) {
+   *         this.closeClient(clientId, 4001, 'Logged out');
+   *       }
+   *     });
+   *   }
+   * }
+   * ```
+   * @category Authorization
+   * @since v10.2.0
+   */
+  /// WsServerDurableObject.closeClient
+  /**
    * The getFragmentSize method is used to specify a target maximum UTF-8 byte
    * size for each WebSocket message fragment sent by the Durable Object.
    * Unicode code points are never split and can exceed this size. TinyBase

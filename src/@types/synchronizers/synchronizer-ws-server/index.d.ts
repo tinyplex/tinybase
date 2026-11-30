@@ -73,6 +73,15 @@ export interface WsServer {
   getPathIds(): Ids;
   /// WsServer.getClientIds
   getClientIds(pathId: Id): Ids;
+  /// WsServer.getClientAccess
+  getClientAccess(pathId: Id, clientId: Id): ClientAccess | undefined;
+  /// WsServer.closeClient
+  closeClient(
+    pathId: Id,
+    clientId: Id,
+    code?: number,
+    reason?: string,
+  ): WsServer;
   /// WsServer.addPathIdsListener
   addPathIdsListener(listener: PathIdsListener): Id;
   /// WsServer.addClientIdsListener

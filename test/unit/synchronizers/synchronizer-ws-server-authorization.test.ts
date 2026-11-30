@@ -756,6 +756,209 @@ describe('multiple channels', () => {
   });
 });
 
+describe('closing clients', () => {
+  const MODES: [string, WsServerOptions<any>][] = [
+    ['relaying', {}],
+    ['authorizing', {authorize: authorizeByRole}],
+  ];
+
+  // A client that does not answer when it is closed, and can still send.
+  const connectUnanswering = (
+    connect: ReturnType<typeof createFabricatedServer>[1],
+    ...args: Parameters<typeof connect>
+  ) => {
+    const client = connect(...args);
+    client.close = (code?: number, reason?: string) => {
+      client.closed ??= [code, reason];
+      client.readyState = 2;
+    };
+    cleanups.push(() => {
+      client.readyState = 3;
+      client.emit('close');
+    });
+    return client;
+  };
+
+  test('access is as each client was authorized', async () => {
+    const [wsServer, port] = await createServer({authorize: authorizeByRole});
+    await openClient(port, '/shop?role=staff');
+    const [staffId] = wsServer.getClientIds('shop');
+    await openClient(port, '/shop?role=viewer');
+    const [, viewerId] = wsServer.getClientIds('shop');
+    expect(wsServer.getClientAccess('shop', staffId)).toEqual(ROLES.staff);
+    expect(wsServer.getClientAccess('shop', viewerId)).toEqual(ROLES.viewer);
+    expect(wsServer.getClientAccess('shop', 'other')).toBeUndefined();
+    expect(wsServer.getClientAccess('office', staffId)).toBeUndefined();
+
+    wsServer.closeClient('shop', staffId);
+    expect(wsServer.getClientAccess('shop', staffId)).toBeUndefined();
+    expect(wsServer.getClientAccess('shop', viewerId)).toEqual(ROLES.viewer);
+  });
+
+  test('access is unrestricted if clients are not authorized', async () => {
+    const [wsServer, port] = await createServer({});
+    await openClient(port, '/shop');
+    const [clientId] = wsServer.getClientIds('shop');
+    expect(wsServer.getClientAccess('shop', clientId)).toEqual({});
+  });
+
+  test.each(MODES)('%s: closes only that client', async (_, mode) => {
+    const [wsServer, port] = await createServer(mode);
+    const open = async (path: string): Promise<[WebSocket, Id]> => {
+      const webSocket = new WebSocket(
+        getTestWebSocketUrl(port, path + '?role=staff'),
+      );
+      cleanups.push(() => webSocket.close());
+      await once(webSocket, 'message');
+      return [webSocket, wsServer.getClientIds(path.slice(1)).at(-1)!];
+    };
+    const [webSocket1, clientId1] = await open('/shop');
+    const [webSocket2, clientId2] = await open('/shop');
+    const [webSocket3, clientId3] = await open('/office');
+
+    expect(wsServer.closeClient('shop', 'other')).toEqual(wsServer);
+    expect(wsServer.closeClient('shop', clientId3)).toEqual(wsServer);
+    expect(wsServer.closeClient('other', clientId3)).toEqual(wsServer);
+    const closed = getClose(webSocket1);
+    expect(wsServer.closeClient('shop', clientId1, 4001, 'Logged out')).toEqual(
+      wsServer,
+    );
+    wsServer.closeClient('shop', clientId1, 4002);
+    expect(await closed).toEqual([4001, 'Logged out']);
+
+    await pause();
+    expect(wsServer.getClientIds('shop')).toEqual([clientId2]);
+    expect(wsServer.getClientIds('office')).toEqual([clientId3]);
+    [webSocket2, webSocket3].forEach((webSocket) =>
+      expect(webSocket.readyState).toEqual(webSocket.OPEN),
+    );
+  });
+
+  test.each(MODES)('%s: a code that is not valid throws', async (_, mode) => {
+    const [wsServer, port] = await createServer(mode);
+    const [store1] = await openClient(port, '/shop?role=staff');
+    const [store2] = await openClient(port, '/shop?role=staff');
+    const [clientId] = wsServer.getClientIds('shop');
+    expect(() => wsServer.closeClient('shop', clientId, 1)).toThrow();
+
+    store1.setValue('open', true);
+    await pause();
+    expect(store2.getValues()).toEqual({open: true});
+  });
+
+  test.each(MODES)(
+    '%s: a closed client can send nothing more',
+    async (_, mode) => {
+      const [wsServer, port] = await createServer(mode);
+      const [store1] = await openClient(port, '/shop?role=staff');
+      const [closedStore] = await openClient(port, '/shop?role=staff');
+      const [, closedId] = wsServer.getClientIds('shop');
+      closedStore.setValue('employees', 2);
+      await pause();
+
+      // The client has not heard that it is being closed when it sends this.
+      wsServer.closeClient('shop', closedId);
+      closedStore.setValue('employees', 3);
+      await pause();
+      expect(store1.getValues()).toEqual({employees: 2});
+      const [store3] = await openClient(port, '/shop?role=staff');
+      expect(store3.getValues()).toEqual({employees: 2});
+    },
+  );
+
+  test.each(MODES)(
+    '%s: nor can one that never answers, on any channel',
+    async (_, mode) => {
+      let finishJoining: (access: ClientAccess) => void = () => {};
+      const [wsServer, connect] = createFabricatedServer(
+        mode.authorize
+          ? {
+              authorize: (pathId) =>
+                pathId == 'shop/slow'
+                  ? new Promise((resolve) => (finishJoining = resolve))
+                  : {},
+            }
+          : mode,
+      );
+      const message = (channelId: Id, remainder: string) =>
+        'M\n' + channelId + '\n\n' + remainder;
+      const subscribe = (client: any, channelId: Id) =>
+        client.emit('message', 'S\n["subscribe",-1,[1,"' + channelId + '"]]');
+      const change = '["~change00000",3,[[{},""],[{"open":[true,""]},""],1]]';
+
+      const other = connect('other', 'shop', 'tinybase');
+      const closing = connectUnanswering(
+        connect,
+        'closing',
+        'shop',
+        'tinybase',
+      );
+      [other, closing].forEach((client) => {
+        client.emit('message', 'S\n["hello",-1,[0,1]]');
+        ['desk', 'till', 'slow'].forEach((channelId) =>
+          subscribe(client, channelId),
+        );
+      });
+      await pause();
+      closing.emit('message', message('slow', change));
+      other.sent.length = 0;
+      wsServer.closeClient('shop/desk', 'closing', 4001);
+      expect(closing.closed).toEqual([4001, undefined]);
+
+      const sent = closing.sent.length;
+      ['desk', 'till', 'slow'].forEach((channelId) =>
+        closing.emit('message', message(channelId, change)),
+      );
+      finishJoining({});
+      await pause();
+      expect(other.sent.join()).not.toContain('open');
+      expect(closing.sent).toHaveLength(sent);
+      if (mode.authorize) {
+        expect(wsServer.getClientIds('shop/slow')).toEqual([]);
+      }
+
+      // The Id is not free for another client until this one has gone.
+      expect(wsServer.getClientIds('shop/desk')).toContain('closing');
+    },
+  );
+
+  test.each(MODES)(
+    '%s: nor is what one sent as its path started used',
+    async (_, mode) => {
+      let finishStarting: () => void = () => {};
+      const serverStore = createMergeableStore('server', getNow);
+      const [wsServer, connect] = createFabricatedServer({
+        ...mode,
+        ...(mode.authorize ? {authorize: () => ({})} : {}),
+        createPersisterForPath: async () => {
+          await new Promise<void>((resolve) => (finishStarting = resolve));
+          return createCustomPersister(
+            serverStore,
+            async () => undefined,
+            async () => {},
+            () => 0,
+            () => {},
+            undefined,
+            2,
+          );
+        },
+      });
+      const other = connect('other');
+      const closing = connectUnanswering(connect, 'closing');
+      await pause();
+      const change = (valueId: string) =>
+        '\n["~change00000",3,[[{},""],[{"' + valueId + '":[true,""]},""],1]]';
+      other.emit('message', change('open'));
+      closing.emit('message', change('closed'));
+      wsServer.closeClient('shop', 'closing');
+      finishStarting();
+      await pause(1100);
+      expect(serverStore.getValues()).toEqual({open: true});
+      expect(other.sent.join()).not.toContain('closed');
+    },
+  );
+});
+
 describe('client ids', () => {
   const MODES: [string, WsServerOptions<any>][] = [
     ['relaying', {}],

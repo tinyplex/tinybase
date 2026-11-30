@@ -119,11 +119,7 @@ export class WsServerDurableObject<Env = unknown>
               .#hub
               ? createServerChangesReceiver(
                   store,
-                  (clientId) =>
-                    (this.#getOpenClients(
-                      clientId,
-                    )[0]?.deserializeAttachment() ?? undefined) as
-                      ClientAccess | undefined,
+                  (clientId) => this.#getClientAccess(clientId),
                   (tableId, rowId, cellId, cell, context) =>
                     this.canWriteCell(
                       this.getPathId(),
@@ -249,6 +245,11 @@ export class WsServerDurableObject<Env = unknown>
   }
 
   webSocketMessage(client: WebSocket, message: ArrayBuffer | string) {
+    // A client can still send things once the server has closed its WebSocket,
+    // but none of them are used.
+    if (client.readyState != WEB_SOCKET_OPEN) {
+      return;
+    }
     ifNotUndefined(this.ctx.getTags(client)[0], (clientId) => {
       let decode = this.#payloadDecoders.get(client);
       if (!decode) {
@@ -334,6 +335,13 @@ export class WsServerDurableObject<Env = unknown>
     );
   }
 
+  // Only if clients are authorized is their access kept with their WebSocket.
+  #getClientAccess(clientId: Id): ClientAccess | undefined {
+    return ifNotUndefined(this.#getOpenClients(clientId)[0], (client) =>
+      this.#hub ? (client.deserializeAttachment() ?? undefined) : WRITABLE,
+    ) as ClientAccess | undefined;
+  }
+
   #getChangesPayloads(
     changes: MergeableChanges,
     requestId: IdOrNull,
@@ -404,6 +412,16 @@ export class WsServerDurableObject<Env = unknown>
     return arrayMap(
       this.#getClients(),
       (client) => this.ctx.getTags(client)[0],
+    );
+  }
+
+  getClientAccess(clientId: Id): ClientAccess | undefined {
+    return this.#getClientAccess(clientId);
+  }
+
+  closeClient(clientId: Id, code?: number, reason?: string): void {
+    arrayForEach(this.#getOpenClients(clientId), (client) =>
+      client.close(code, reason),
     );
   }
 

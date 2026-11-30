@@ -19,6 +19,7 @@ class MockServerSocket {
   peer?: MockClientSocket;
   queue: string[] = [];
   attachment: any;
+  closed?: [code?: number, reason?: string];
   readyState = 1;
 
   send(payload: string) {
@@ -40,7 +41,8 @@ class MockServerSocket {
     return this.attachment;
   }
 
-  close() {
+  close(...closed: [code?: number, reason?: string]) {
+    this.closed ??= closed;
     this.readyState = 2;
   }
 }
@@ -547,6 +549,159 @@ test.each([RelayDurableObject, HubDurableObject])(
     expect(new Set(errors)).toEqual(new Set(['broken']));
   },
 );
+
+describe('getClientAccess', () => {
+  test('is as each client was authorized', async () => {
+    const [durableObject, state] = await createDurableObject(HubDurableObject);
+    for (const role of ['staff', 'viewer']) {
+      await connect(durableObject, state, URL_BASE + '?role=' + role, role);
+    }
+    expect(durableObject.getClientAccess('staff')).toEqual(ROLES.staff);
+    expect(durableObject.getClientAccess('viewer')).toEqual(ROLES.viewer);
+    expect(durableObject.getClientAccess('customer')).toBeUndefined();
+    expect(durableObject.getClientAccess('shop')).toBeUndefined();
+
+    const wokenDurableObject = new HubDurableObject(state as any, {});
+    expect(wokenDurableObject.getClientAccess('staff')).toEqual(ROLES.staff);
+
+    state.sockets[0][0].close();
+    expect(durableObject.getClientAccess('staff')).toBeUndefined();
+    expect(durableObject.getClientAccess('viewer')).toEqual(ROLES.viewer);
+  });
+
+  test('is unrestricted if clients are not authorized', async () => {
+    const [durableObject, state] =
+      await createDurableObject(RelayDurableObject);
+    await connect(durableObject, state, URL_BASE, 'client');
+    expect(durableObject.getClientAccess('client')).toEqual({});
+    expect(durableObject.getClientAccess('other')).toBeUndefined();
+    expect(durableObject.getClientAccess('shop')).toBeUndefined();
+
+    // A subclass that does not authorize clients can use this for itself.
+    state.sockets[0][0].serializeAttachment({mine: true});
+    expect(durableObject.getClientAccess('client')).toEqual({});
+  });
+
+  test('does not affect what a client can do if it is overridden', async () => {
+    const [durableObject, state] = await createDurableObject(
+      class extends HubDurableObject {
+        getClientAccess() {
+          return ROLES.staff;
+        }
+      },
+    );
+    const [staffStore] = await openClient(
+      durableObject,
+      state,
+      URL_BASE + '?role=staff',
+    );
+    const [viewerStore] = await openClient(
+      durableObject,
+      state,
+      URL_BASE + '?role=viewer',
+    );
+    viewerStore.setValue('open', true);
+    await pause();
+    expect(staffStore.getValues()).toEqual({});
+  });
+});
+
+describe.each([
+  ['relay', RelayDurableObject],
+  ['hub', HubDurableObject],
+])('closeClient, %s', (_, DurableObjectClass) => {
+  const url = URL_BASE + '?role=staff';
+
+  test('closes only that client', async () => {
+    const [durableObject, state] =
+      await createDurableObject(DurableObjectClass);
+    for (const key of ['client1', 'client2', 'client3']) {
+      await connect(durableObject, state, url, key);
+    }
+    durableObject.closeClient('client1');
+    durableObject.closeClient('client2', 4001, 'Logged out');
+    expect(state.sockets.map(([{closed}]) => closed)).toEqual([
+      [undefined, undefined],
+      [4001, 'Logged out'],
+      undefined,
+    ]);
+
+    durableObject.closeClient('client2', 4002);
+    durableObject.closeClient('client4');
+    durableObject.closeClient('shop');
+    expect(state.sockets.map(([{closed}]) => closed)).toEqual([
+      [undefined, undefined],
+      [4001, 'Logged out'],
+      undefined,
+    ]);
+  });
+
+  test('closes a client once woken', async () => {
+    const [, state] = await (async () => {
+      const [durableObject, state] =
+        await createDurableObject(DurableObjectClass);
+      await connect(durableObject, state, url, 'client');
+      return [durableObject, state] as const;
+    })();
+    const wokenDurableObject = new DurableObjectClass(state as any, {});
+    wokenDurableObject.closeClient('client', 4001);
+    expect(state.sockets[0][0].closed).toEqual([4001, undefined]);
+  });
+
+  test('leaves the client able to send nothing more', async () => {
+    const [durableObject, state] =
+      await createDurableObject(DurableObjectClass);
+    const [store1] = await openClient(durableObject, state, url);
+    const [closedStore] = await openClient(durableObject, state, url);
+    const [store3] = await openClient(durableObject, state, url);
+    const messages: Id[] = [];
+    durableObject.onMessage = (fromClientId) => messages.push(fromClientId);
+    const [store1Id, closedId] = durableObject.getClientIds();
+
+    closedStore.setValue('employees', 2);
+    await pause();
+    expect(messages).toContain(closedId);
+
+    messages.length = 0;
+    durableObject.closeClient(closedId);
+    closedStore.setValue('employees', 3);
+    await pause();
+    expect(messages).not.toContain(closedId);
+
+    store1.setValue('open', true);
+    await pause();
+    expect(messages).toContain(store1Id);
+    [store1, store3].forEach((store) =>
+      expect(store.getValues()).toEqual({open: true, employees: 2}),
+    );
+    const [store4] = await openClient(durableObject, state, url);
+    expect(store4.getValues()).toEqual({open: true, employees: 2});
+  });
+});
+
+test('clients can be closed by the context they were given', async () => {
+  const [durableObject, state] = await createDurableObject(
+    class extends HubDurableObject {
+      closeRole(role: string) {
+        this.getClientIds().forEach((clientId) =>
+          this.getClientAccess(clientId)?.context?.role == role
+            ? this.closeClient(clientId, 4001, role)
+            : 0,
+        );
+      }
+    },
+  );
+  for (const role of ['customer', 'staff', 'viewer', 'customer']) {
+    await connect(durableObject, state, URL_BASE + '?role=' + role);
+  }
+  durableObject.closeRole('customer');
+  expect(state.sockets.map(([{closed}]) => closed)).toEqual([
+    [4001, 'customer'],
+    undefined,
+    undefined,
+    [4001, 'customer'],
+  ]);
+});
 
 describe('getPersister', () => {
   const createTestPersister = (

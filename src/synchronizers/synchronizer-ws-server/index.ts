@@ -229,6 +229,16 @@ export const createWsServer = (<
     tryCatchSync(() => callListenersThenThrow(...args), handleError);
   };
 
+  // A client can still send things once the server has closed its WebSocket,
+  // but none of them are used, even if they are waiting for its path to start.
+  const getOpenClient = (
+    path: Path | undefined,
+    clientId: Id,
+  ): Client | undefined =>
+    ifNotUndefined(mapGet(path?.[Path.Clients], clientId), (client) =>
+      client[0].readyState == client[0].OPEN ? client : undefined,
+    ) as Client | undefined;
+
   const addWebSocketListener = (
     webSocket: WebSocket,
     event: string,
@@ -548,6 +558,9 @@ export const createWsServer = (<
   const handleMessage = (path: Path, clientId: Id, payload: string) => {
     const clients = path[Path.Clients];
     const serverClient = path[Path.ServerClient];
+    if (clientId !== SERVER_CLIENT_ID && !getOpenClient(path, clientId)) {
+      return;
+    }
     ifPayloadValid(payload, (toClientId, remainder) => {
       const forwardedPayload = createRawPayload(clientId, remainder);
       if (hub && clientId !== SERVER_CLIENT_ID) {
@@ -779,7 +792,7 @@ export const createWsServer = (<
     const join = (access: ClientAccess | undefined): Promise<void> | void => {
       const held = pending;
       release();
-      if (!closed && held) {
+      if (!closed && held && client.readyState == client.OPEN) {
         // Two connections must never share an Id on a path, since a client's
         // access is found by its Id.
         if (
@@ -941,6 +954,22 @@ export const createWsServer = (<
   const getClientIds = (pathId: Id): Ids =>
     mapKeys(mapGet(paths, pathId)?.[Path.Clients]);
 
+  const getClientAccess = (
+    pathId: Id,
+    clientId: Id,
+  ): ClientAccess | undefined =>
+    getOpenClient(mapGet(paths, pathId), clientId)?.[2];
+
+  const closeClient = (
+    pathId: Id,
+    clientId: Id,
+    code?: number,
+    reason?: string,
+  ): WsServer => {
+    getOpenClient(mapGet(paths, pathId), clientId)?.[0].close(code, reason);
+    return wsServer;
+  };
+
   const addPathIdsListener = (listener: PathIdsListener) =>
     addListener(listener, pathIdListeners);
 
@@ -1047,6 +1076,8 @@ export const createWsServer = (<
     getWebSocketServer,
     getPathIds,
     getClientIds,
+    getClientAccess,
+    closeClient,
     addPathIdsListener,
     addClientIdsListener,
     delListener,

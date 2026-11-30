@@ -39,6 +39,12 @@ export class WsServerDurableObject<
   /// WsServerDurableObject.getClientIds
   getClientIds(): Ids;
 
+  /// WsServerDurableObject.getClientAccess
+  getClientAccess(clientId: Id): ClientAccess | undefined;
+
+  /// WsServerDurableObject.closeClient
+  closeClient(clientId: Id, code?: number, reason?: string): void;
+
   /// WsServerDurableObject.getFragmentSize
   getFragmentSize(): number | undefined;
 
