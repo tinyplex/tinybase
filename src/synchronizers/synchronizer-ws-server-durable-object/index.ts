@@ -202,13 +202,16 @@ export class WsServerDurableObject<Env = unknown>
     return ifNotUndefined(
       getClientId(request) ?? undefined,
       (clientId) => {
+        // An Id that is also that of the path is not a usable one, since a
+        // WebSocket cannot have the same tag twice.
+        const isUsable = isClientIdValid(clientId) && clientId != pathId;
         // The Id is refused if it is not a usable one, or if it is already
         // taken here: two connections must never share one, since a client's
         // access is found by its Id.
         const accept = (access: ClientAccess | undefined): Response => {
           if (
             isUndefined(access) ||
-            !isClientIdValid(clientId) ||
+            !isUsable ||
             !isEmpty(this.#getClients(clientId))
           ) {
             const error = errorNew(ERROR_SYNC_UNAUTHORIZED, pathId);
@@ -227,7 +230,7 @@ export class WsServerDurableObject<Env = unknown>
           client.send(createHelloPayload());
           return createResponse(101, webSocket);
         };
-        if (this.#hub && isClientIdValid(clientId)) {
+        if (this.#hub && isUsable) {
           return (async () => {
             let access: ClientAccess | undefined;
             await tryCatch(
@@ -309,16 +312,22 @@ export class WsServerDurableObject<Env = unknown>
     });
   }
 
-  #getClients(tag?: Id) {
-    return this.ctx.getWebSockets(tag);
+  // A WebSocket is tagged with the Ids of both its client and its path. So one
+  // that is found by its client's Id must not be another whose path has it.
+  #getClients(clientId?: Id) {
+    return arrayFilter(
+      this.ctx.getWebSockets(clientId),
+      (client) =>
+        isUndefined(clientId) || this.ctx.getTags(client)[0] == clientId,
+    );
   }
 
   // Once the server closes a WebSocket, it is still listed until its client
   // answers, which it may never do. Until then, its Id is still taken, but it
   // can be sent nothing, and has no access if clients are authorized.
-  #getOpenClients(tag?: Id) {
+  #getOpenClients(clientId?: Id) {
     return arrayFilter(
-      this.#getClients(tag),
+      this.#getClients(clientId),
       ({readyState}) => readyState == WEB_SOCKET_OPEN,
     );
   }

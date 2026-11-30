@@ -92,8 +92,9 @@ const createState = () => {
   const sockets: [MockServerSocket, Id[]][] = [];
   return {
     sockets,
+    // As in the Workers runtime, a tag that is repeated is only kept once.
     acceptWebSocket: (socket: MockServerSocket, tags: Id[]) =>
-      sockets.push([socket, tags]),
+      sockets.push([socket, [...new Set(tags)]]),
     getWebSockets: (tag?: Id) =>
       sockets
         .filter(([, tags]) => tag == null || tags.includes(tag))
@@ -571,6 +572,61 @@ describe('client ids', () => {
 
       state.sockets[0][0].peer!.close();
       expect((await connect(durableObject, state, url, 'same'))[0]).toBe(101);
+    },
+  );
+
+  test.each([RelayDurableObject, HubDurableObject])(
+    'a client id that is also that of its path is refused',
+    async (DurableObjectClass) => {
+      const [durableObject, state] =
+        await createDurableObject(DurableObjectClass);
+      const url = URL_BASE + '?role=customer';
+      expect(await connect(durableObject, state, url, 'shop')).toEqual([403]);
+      expect(state.sockets).toEqual([]);
+
+      expect((await connect(durableObject, state, url, 'mall'))[0]).toBe(101);
+      expect(durableObject.getPathId()).toEqual('shop');
+    },
+  );
+
+  // A Durable Object can be sent requests with more than one path.
+  test.each([false, true])(
+    'a client whose id is that of another path, closing: %s',
+    async (closing) => {
+      const [durableObject, state] =
+        await createDurableObject(HubDurableObject);
+      const [, socket] = await connect(
+        durableObject,
+        state,
+        URL_BASE + '?role=customer',
+        'mall',
+      );
+      const customerStore = createMergeableStore(undefined, getNow);
+      const synchronizer = await createWsSynchronizer(
+        customerStore,
+        socket as any,
+        1,
+      );
+      cleanups.push(() => synchronizer.destroy());
+      await synchronizer.startSync();
+      const [staffStore] = await openClient(
+        durableObject,
+        state,
+        'https://example.com/mall?role=staff',
+      );
+      const received: string[] = [];
+      state.sockets[1][0].peer!.addEventListener('message', ({data}) =>
+        received.push(data),
+      );
+      if (closing) {
+        state.sockets[0][0].close();
+      }
+
+      customerStore.setCell('pets', 'fido', 'price', 1);
+      await synchronizer.load();
+      await pause();
+      expect(staffStore.getTables()).toEqual({});
+      expect(received).toEqual([]);
     },
   );
 
