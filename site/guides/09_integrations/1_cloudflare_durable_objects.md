@@ -271,6 +271,65 @@ storage. When online, the clients will connect to the worker, which routes the
 request to the Durable Object indicated by the URL path, and synchronization
 between them all keeps them each up-to-date!
 
+### Using The Data On The Server
+
+The Durable Object can also read and change the data itself. New in TinyBase
+v10.2, its getPersister method returns the Persister that you created, and so
+also the MergeableStore that the clients are synchronizing with. For example,
+you can add a method to the Durable Object that your Worker can call:
+
+```js ignore
+// ...
+closeShop() {
+  this.getPersister().getStore().setValue('open', false);
+}
+// ...
+```
+
+Every client is sent the changes that you make to the MergeableStore, and they
+are saved. They are not checked by the canWriteCell and canWriteValue methods,
+which only decide what clients can write.
+
+Use this method rather than keeping the Persister or the MergeableStore in a
+field of your class. The createPersister method is called while the Durable
+Object is being constructed, and your class's fields are only initialized after
+that - which discards whatever the method put in them.
+
+If you delete everything that the Durable Object has stored, destroy the
+Persister first, so that it does not save anything again afterwards:
+
+```js ignore
+// ...
+async deleteShop() {
+  await this.getPersister().destroy();
+  await this.ctx.storage.deleteAll();
+}
+// ...
+```
+
+### Closing Clients
+
+The authorize method of the Durable Object decides which clients can join its
+path, as described in the Using A Synchronizer guide. To remove a client that
+has already joined, such as when its user logs out, use the closeClient method.
+The getClientAccess method returns what the authorize method returned for each
+client, even if the Durable Object has hibernated since:
+
+```js ignore
+// ...
+closeUser(user) {
+  this.getClientIds().forEach((clientId) => {
+    if (this.getClientAccess(clientId)?.context.user == user) {
+      this.closeClient(clientId, 4001, 'Logged out');
+    }
+  });
+}
+// ...
+```
+
+Before closing a client, make sure that the authorize method would now refuse
+it, since it may try to connect again.
+
 ## Final Notes
 
 The choice between SQLite and key-value storage affects the data limitations and

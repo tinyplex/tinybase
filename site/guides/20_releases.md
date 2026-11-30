@@ -40,6 +40,78 @@ createCustomPersister function now uses them too, since following it with a
 MergeableStore had the same problem, and the Custom Persistence guide now shows
 how to persist a MergeableStore with them.
 
+## Closing Clients
+
+A server only authorizes a client as it joins a path. So until now, there was no
+way to remove one that was later no longer allowed there, such as when its user
+logs out. The new getClientAccess method of the WsServer returns the access that
+a client was given, including its context, and the new closeClient method closes
+it:
+
+```js
+import {createWsSynchronizer} from 'tinybase/synchronizers/synchronizer-ws-client';
+import {createWsServer} from 'tinybase/synchronizers/synchronizer-ws-server';
+import {WebSocket, WebSocketServer} from 'ws';
+
+const users = new Set(['alice', 'bob']);
+const getUser = (request) =>
+  new URL(request.url, 'http://localhost').searchParams.get('user');
+
+const clinicServer = createWsServer(new WebSocketServer({port: 8054}), {
+  authorize: (pathId, request) =>
+    users.has(getUser(request))
+      ? {context: {user: getUser(request)}}
+      : undefined,
+});
+
+const aliceWebSocket = new WebSocket('ws://localhost:8054/clinic?user=alice');
+aliceWebSocket.on('close', (code, reason) => console.log(`${code}: ${reason}`));
+const aliceSynchronizer = await createWsSynchronizer(
+  createMergeableStore(),
+  aliceWebSocket,
+);
+await aliceSynchronizer.startSync();
+
+users.delete('alice');
+clinicServer.getClientIds('clinic').forEach((clientId) => {
+  const access = clinicServer.getClientAccess('clinic', clientId);
+  if (access?.context.user == 'alice') {
+    clinicServer.closeClient('clinic', clientId, 4001, 'Logged out');
+  }
+});
+// ...
+// -> '4001: Logged out'
+
+await aliceSynchronizer.destroy();
+await clinicServer.destroy();
+```
+
+From the moment a client is closed, nothing that it sends is used, even if it
+never answers. A client that tries to connect again is authorized again, so
+first make sure that it would be refused, as here. The WsServerDurableObject
+class has the same two methods, and they still work once it has hibernated.
+There is more in the Closing Clients section of the Using A Synchronizer guide.
+
+## Using A Durable Object's Data
+
+The new getPersister method of the WsServerDurableObject class returns the
+Persister that it is using, and so also its MergeableStore. Use it to read or
+change the data in a method that a Worker calls, for example, or when an alarm
+goes off. Every client is sent the changes:
+
+```js ignore
+export class ShopDurableObject extends WsServerDurableObject {
+  // ...
+  closeShop() {
+    this.getPersister().getStore().setValue('open', false);
+  }
+}
+```
+
+Until now, a subclass had to keep hold of these itself, but could not do so in a
+field: its createPersister method is called before its fields are initialized,
+which then discards them.
+
 ## Reliability And Hardening
 
 - Deleting a Metric now tells its listeners that its value has gone, and
@@ -75,9 +147,22 @@ how to persist a MergeableStore with them.
   that sends something invalid, as may a subclass, but that stays listed until
   the client answers, which it may never do. Until now, sending to it threw an
   error, so clients listed after it missed the change. It is now sent nothing,
-  and if clients are authorized, nothing more that it writes is accepted. If
-  sending to a client fails in any other way, the error now goes to the
-  onIgnoredError method, and the others are still sent the change.
+  and nothing more that it sends is used. If sending to a client fails in any
+  other way, the error now goes to the onIgnoredError method, and the others are
+  still sent the change. A WsServer, which already sent nothing to a client that
+  it was closing, now also uses nothing more that the client sends.
+- A WsServerDurableObject now uses the message that wakes it from hibernation.
+  Until now, if that message was a change to the data, its MergeableStore
+  ignored it, and had to ask the client for it again. So if the client had
+  disconnected straight after making its change, the server did not have it,
+  nor save it, until that client next connected.
+- A WsServerDurableObject now refuses a client whose Id is the same as its
+  path's. A client chooses its own Id, and the Workers runtime does not keep the
+  same tag twice for a WebSocket. So until now, the path could be lost: if that
+  was the only client, the getPathId method, and the path passed to the
+  canWriteCell and canWriteValue methods, were empty. Where requests with
+  several paths are sent to one Durable Object, a client is also no longer
+  mistaken for another whose path is the same as its Id.
 - A LocalPersister or SessionPersister that loads from a key that nothing has
   been saved to now finds nothing there, and so uses any initial content it is
   given, without reporting an error. Until now, it read the missing key as

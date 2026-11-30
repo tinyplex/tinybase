@@ -305,6 +305,15 @@ what each scenario used. The `unit-synchronizers` project aliases
 `cloudflare:workers` to a stub, so that `WsServerDurableObject` can be tested in
 Node.
 
+A client chooses its own Id, and a `WsServerDurableObject` finds its access by
+that. So always find a client with its `#getClients` or `#getOpenClients`
+method, and never with the runtime's `getWebSockets(tag)` alone. Each WebSocket
+has two tags, the Ids of its client and its path, and either can match. The
+Workers runtime keeps a repeated tag only once, and lists a WebSocket that the
+server has closed until its client answers. Its order also differs: newest first
+without a tag, but oldest first with one. The stub does not do all of this, so
+check anything that depends on it in the real runtime, with Wrangler.
+
 ### Synchronization Protocol
 
 Every Synchronizer and server validates each message strictly, and disconnects

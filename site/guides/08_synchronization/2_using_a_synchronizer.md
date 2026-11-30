@@ -339,6 +339,64 @@ override. The WsServerSimple has no MergeableStore of its own, so it cannot
 decide what a client writes; to accept or refuse its connections, use the
 `verifyClient` option of the WebSocketServer that you pass to it.
 
+### Closing Clients
+
+The `authorize` function is only called as a client joins a path, and what it
+decides then lasts until that client disconnects. New in TinyBase v10.2, you can
+also close a client that is later no longer allowed to be there, such as when
+its user logs out.
+
+The getClientAccess method returns the ClientAccess object that a client was
+given when it joined a path, so you can use its context to find those that
+belong to a user. The closeClient method then closes one of them, with an
+optional code and reason that it can read:
+
+```js
+const users = new Set(['alice', 'bob']);
+const getUser = (request) =>
+  new URL(request.url, 'http://localhost').searchParams.get('user');
+
+const closingServer = createWsServer(new WebSocketServer({port: 8055}), {
+  authorize: (pathId, request) =>
+    users.has(getUser(request))
+      ? {context: {user: getUser(request)}}
+      : undefined,
+});
+
+const aliceWebSocket = new WebSocket('ws://localhost:8055/petShop?user=alice');
+aliceWebSocket.on('close', (code, reason) => console.log(`${code}: ${reason}`));
+const aliceSynchronizer = await createWsSynchronizer(
+  createMergeableStore(),
+  aliceWebSocket,
+);
+await aliceSynchronizer.startSync();
+
+users.delete('alice');
+closingServer.getClientIds('petShop').forEach((clientId) => {
+  const access = closingServer.getClientAccess('petShop', clientId);
+  if (access?.context.user == 'alice') {
+    closingServer.closeClient('petShop', clientId, 4001, 'Logged out');
+  }
+});
+// ...
+// -> '4001: Logged out'
+
+await aliceSynchronizer.destroy();
+await closingServer.destroy();
+```
+
+The order matters. The client may try to connect again, and will be authorized
+again when it does. So, as here, first make sure that the `authorize` function
+would refuse it, and only then close it.
+
+A WebSocket that has been closed by the server stays open until the client
+answers, which it may never do. But once you have called the closeClient method,
+nothing more that the client sends is used, and it is sent nothing. If its
+WebSocket multiplexes several paths, that is so for them all.
+
+The WsServerDurableObject class has the same two methods, though without the
+path Id as their first parameter.
+
 Also note that there is a synchronizer-ws-server-simple module that contains a
 simple server implementation called WsServerSimple. Without the complications of
 listeners, persistence, or statistics, this is more suitable to be used as a
