@@ -16,6 +16,9 @@ export class WsServerDurableObject<Env = unknown> extends DurableObject<Env> {
     | Promise<Persister<Persists.MergeableStoreOnly>>
     | undefined;
 
+  /// WsServerDurableObject.getPersister
+  getPersister(): Persister<Persists.MergeableStoreOnly> | undefined;
+
   /// WsServerDurableObject.getPathId
   getPathId(): Id;
 

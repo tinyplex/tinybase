@@ -1,5 +1,7 @@
 import type {Id, MergeableStore} from 'tinybase';
 import {createMergeableStore} from 'tinybase';
+import type {Persister, Persists} from 'tinybase/persisters';
+import {createCustomPersister} from 'tinybase/persisters';
 import type {Synchronizer} from 'tinybase/synchronizers';
 import {createWsSynchronizer} from 'tinybase/synchronizers/synchronizer-ws-client';
 import type {ClientAccess} from 'tinybase/synchronizers/synchronizer-ws-server';
@@ -545,6 +547,132 @@ test.each([RelayDurableObject, HubDurableObject])(
     expect(new Set(errors)).toEqual(new Set(['broken']));
   },
 );
+
+describe('getPersister', () => {
+  const createTestPersister = (
+    saved: any[] = [],
+  ): Persister<Persists.MergeableStoreOnly> =>
+    createCustomPersister(
+      createMergeableStore('server', getNow),
+      async () => saved.at(-1),
+      async (getContent) => {
+        saved.push(getContent());
+      },
+      () => 0,
+      () => {},
+      undefined,
+      2,
+    );
+
+  test('is undefined if there is no persister', async () => {
+    const [durableObject] = await createDurableObject(RelayDurableObject);
+    expect(durableObject.getPersister()).toBeUndefined();
+  });
+
+  test.each([
+    ['relay', RelayDurableObject, false],
+    ['relay, asynchronous', RelayDurableObject, true],
+    ['hub', HubDurableObject, false],
+    ['hub, asynchronous', HubDurableObject, true],
+  ])('is the one created, %s', async (_, DurableObjectClass, isAsync) => {
+    const saved: any[] = [];
+    const persister = createTestPersister(saved);
+    const [durableObject, state] = await createDurableObject(
+      class extends DurableObjectClass {
+        createPersister(): any {
+          return isAsync
+            ? pause(1).then(() => persister)
+            : (persister as Persister<Persists.MergeableStoreOnly>);
+        }
+
+        // Such a field is only initialized once the Durable Object has been
+        // constructed, and so cannot be used to keep hold of the persister.
+        field?: string = undefined;
+      },
+    );
+    await pause();
+    expect(durableObject.getPersister()).toBe(persister);
+
+    const url = URL_BASE + '?role=staff';
+    const [store1] = await openClient(durableObject, state, url);
+    const [store2] = await openClient(durableObject, state, url);
+    store1.setValue('open', true);
+    await pause();
+    const store = durableObject.getPersister()!.getStore();
+    expect(store.getValues()).toEqual({open: true});
+
+    store.setValue('employees', 2);
+    await pause();
+    [store1, store2].forEach((clientStore) =>
+      expect(clientStore.getValues()).toEqual({open: true, employees: 2}),
+    );
+    expect(saved.at(-1)[1][0].employees[0]).toEqual(2);
+  });
+
+  test('is for the in-memory store if there is no other', async () => {
+    const [durableObject, state] = await createDurableObject(HubDurableObject);
+    // That store uses the real time, and so this one must too.
+    const [staffStore] = await openClient(
+      durableObject,
+      state,
+      URL_BASE + '?role=staff',
+      createMergeableStore(),
+    );
+    const store = durableObject.getPersister()!.getStore();
+    staffStore.setValue('open', true);
+    await pause();
+    expect(store.getValues()).toEqual({open: true});
+
+    store.setValue('open', false);
+    await pause();
+    expect(staffStore.getValues()).toEqual({open: false});
+  });
+
+  test('is already there if loading fails', async () => {
+    const persister = createCustomPersister(
+      createMergeableStore('server', getNow),
+      async () => {
+        throw new Error('broken');
+      },
+      async () => {},
+      () => 0,
+      () => {},
+      (error) => durableObjects[0]?.onIgnoredError(error),
+      2,
+    ) as Persister<Persists.MergeableStoreOnly>;
+    const durableObjects: WsServerDurableObject[] = [];
+    const errors: any[] = [];
+    await createDurableObject(
+      class extends RelayDurableObject {
+        createPersister() {
+          durableObjects.push(this);
+          return persister;
+        }
+
+        onIgnoredError(error: any) {
+          errors.push([error.message, this.getPersister()]);
+        }
+      },
+    );
+    expect(errors).toEqual([['broken', persister]]);
+  });
+
+  test('does not affect the server if it is overridden', async () => {
+    const [durableObject, state] = await createDurableObject(
+      class extends HubDurableObject {
+        getPersister() {
+          return undefined;
+        }
+      },
+    );
+    const url = URL_BASE + '?role=staff';
+    const [store1] = await openClient(durableObject, state, url);
+    const [store2] = await openClient(durableObject, state, url);
+    store1.setValue('open', true);
+    await pause();
+    expect(store2.getValues()).toEqual({open: true});
+  });
+});
 
 describe('client ids', () => {
   test.each([RelayDurableObject, HubDurableObject])(

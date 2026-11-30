@@ -77,6 +77,7 @@ export class WsServerDurableObject<Env = unknown>
 {
   // @ts-expect-error See blockConcurrencyWhile
   #serverClientSend: (payload: string) => void;
+  #persister?: Persister<Persists.MergeableStoreOnly>;
   #payloadDecoders = weakMapNew<WebSocket, PayloadDecoder>();
   // When a subclass authorizes clients, the MergeableStore becomes the only
   // peer that its clients synchronize with, so that everything they read and
@@ -111,6 +112,7 @@ export class WsServerDurableObject<Env = unknown>
                 ) as Persister<Persists.MergeableStoreOnly>)
               : undefined),
           async (persister) => {
+            this.#persister = persister;
             const requestTimeoutSeconds = this.getRequestTimeoutSeconds();
             const store = persister.getStore() as MergeableStore;
             const [receiveChanges, getChangesForClient, forgetClient] = this
@@ -383,6 +385,10 @@ export class WsServerDurableObject<Env = unknown>
     | Promise<Persister<Persists.MergeableStoreOnly>>
     | undefined {
     return undefined;
+  }
+
+  getPersister(): Persister<Persists.MergeableStoreOnly> | undefined {
+    return this.#persister;
   }
 
   getPathId(): Id {

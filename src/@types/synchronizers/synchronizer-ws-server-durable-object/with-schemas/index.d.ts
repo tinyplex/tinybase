@@ -30,6 +30,9 @@ export class WsServerDurableObject<
     | Promise<Persister<Schemas, Persists.MergeableStoreOnly>>
     | undefined;
 
+  /// WsServerDurableObject.getPersister
+  getPersister(): Persister<Schemas, Persists.MergeableStoreOnly> | undefined;
+
   /// WsServerDurableObject.getPathId
   getPathId(): Id;
 
