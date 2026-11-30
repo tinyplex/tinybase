@@ -28,7 +28,6 @@ import {
   isUndefined,
   noop,
   size,
-  startTimeout,
 } from '../../common/other.ts';
 import {EMPTY_STRING, strMatch} from '../../common/strings.ts';
 import {createMergeableStore} from '../../mergeable-store/index.ts';
@@ -188,8 +187,10 @@ export class WsServerDurableObject<Env = unknown>
             );
             await persister.load();
             await persister.startAutoSave();
-            // startSync needs other events to arrive, so execute after block.
-            startTimeout(synchronizer.startSync);
+            // This must finish before any event arrives, since the message that
+            // wakes a hibernated Durable Object would otherwise be ignored. It
+            // does not wait for any itself, since this is a server.
+            await synchronizer.startSync();
           },
         ),
     );

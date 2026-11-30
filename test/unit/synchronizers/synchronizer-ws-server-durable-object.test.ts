@@ -414,6 +414,59 @@ describe('canWriteCell and canWriteValue', () => {
   });
 });
 
+test.each([
+  ['relay', RelayDurableObject],
+  ['hub', HubDurableObject],
+])(
+  'what wakes a hibernated Durable Object is not lost, %s',
+  async (_, DurableObjectClass) => {
+    class PersistedDurableObject extends DurableObjectClass {
+      createPersister() {
+        return createCustomPersister(
+          createMergeableStore('server', getNow),
+          async () => undefined,
+          async () => {},
+          () => 0,
+          () => {},
+          undefined,
+          2,
+        ) as Persister<Persists.MergeableStoreOnly>;
+      }
+    }
+    const [durableObject, state] = await createDurableObject(
+      PersistedDurableObject,
+    );
+    await connect(durableObject, state, URL_BASE + '?role=staff');
+
+    // The message that wakes it is delivered as soon as it is unblocked, and
+    // its client has gone before it can be asked for its changes again.
+    let unblocked: Promise<void> | undefined;
+    const wokenDurableObject = new PersistedDurableObject(
+      {
+        ...state,
+        blockConcurrencyWhile: (action: () => Promise<void>) =>
+          (unblocked = action()),
+      } as any,
+      {},
+    );
+    await unblocked;
+    const [socket] = state.sockets[0];
+    wokenDurableObject.webSocketMessage!(
+      socket as any,
+      '\n["~change00000",3,[[{},""],[{"open":[true,"' +
+        createMergeableStore('client', getNow)
+          .setValue('open', true)
+          .getMergeableContent()[1][0].open[1] +
+        '"]},""],1]]',
+    );
+    socket.peer!.close();
+    await pause();
+    expect(wokenDurableObject.getPersister()!.getStore().getValues()).toEqual({
+      open: true,
+    });
+  },
+);
+
 test('clients cannot reach each other directly', async () => {
   const [durableObject, state] = await createDurableObject(HubDurableObject);
   const [store1] = await openClient(
