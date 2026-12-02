@@ -150,6 +150,11 @@
  * As well as providing a reference to the Store to persist, you must provide a
  * `storageName` parameter which is unique to your application. This is the key
  * that the browser uses to identify the storage location.
+ *
+ * Since v10.2, if what it saved is deleted elsewhere while it is automatically
+ * loading, or the session storage is cleared, the Store starts again from
+ * nothing, or from the initial content given to the startAutoLoad method. It
+ * no longer keeps what was deleted, for its next save to bring back.
  * @param store The Store or MergeableStore to persist.
  * @param storageName The unique key to identify the storage location.
  * @param onIgnoredError An optional handler for the errors that the Persister
@@ -188,6 +193,13 @@
  * As well as providing a reference to the Store to persist, you must provide a
  * `storageName` parameter which is unique to your application. This is the key
  * that the browser uses to identify the storage location.
+ *
+ * Since v10.2, if another tab deletes what it saved while it is automatically
+ * loading, or clears the local storage, the Store starts again from nothing,
+ * or from the initial content given to the startAutoLoad method. It no longer
+ * keeps what was deleted, for its next save to bring back: a MergeableStore,
+ * which merges what another tab saves, would otherwise undo a reset made in
+ * another tab.
  * @param store The Store or MergeableStore to persist.
  * @param storageName The unique key to identify the storage location.
  * @param onIgnoredError An optional handler for the errors that the Persister

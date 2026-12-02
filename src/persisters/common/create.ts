@@ -44,6 +44,7 @@ import {
   size,
 } from '../../common/other.ts';
 import {IdSet2} from '../../common/set.ts';
+import {EMPTY_STRING} from '../../common/strings.ts';
 import {ProtectedMergeableStore} from '../../mergeable-store/index.ts';
 import {ProtectedStore} from '../../store/index.ts';
 
@@ -287,6 +288,34 @@ export const createCustomPersister = <
     tryFinally(action, () => applying--);
   };
 
+  // What was persisted has been deleted, as when another tab clears its
+  // storage. Loading would leave the Store as it was, for its next save to
+  // bring back, so it starts again from nothing, or from the initial content,
+  // as if nothing had been persisted. That is not saved: the next change is.
+  const startAgain = (initialContent?: Content | (() => Content)): void => {
+    setStatus(StatusValues.Loading);
+    loads++;
+    tryFinally(
+      () =>
+        whileApplying(() =>
+          store.transaction(() => {
+            if (isMergeableStore) {
+              (store as MergeableStore).setMergeableContent([
+                [{}, EMPTY_STRING, 0],
+                [{}, EMPTY_STRING, 0],
+              ]);
+            } else {
+              (store as Store).setContent([{}, {}]);
+            }
+            if (initialContent) {
+              setDefaultContent(initialContent);
+            }
+          }),
+        ),
+      () => setStatus(StatusValues.Idle),
+    );
+  };
+
   const saveAfterLoading = async (): Promise<void> => {
     const wasSaveSkipped = saveSkipped;
     saveSkipped = 0;
@@ -371,47 +400,56 @@ export const createCustomPersister = <
     await stopAutoLoad(true);
     if (generation == autoLoadGeneration && !destroyed) {
       const listenerPromise = tryCatch(async () => {
-        const handle = await addPersisterListener(async (content, changes) => {
-          if (generation == autoLoadGeneration && !destroyed) {
-            if (changes || content) {
-              const shouldSchedule =
-                initialLoadPending ||
-                status == StatusValues.Saving ||
-                !!pendingScheduledAutoLoads;
-              pendingAutoLoads++;
-              if (shouldSchedule) {
-                pendingScheduledAutoLoads++;
+        const handle = await addPersisterListener(
+          async (
+            content,
+            changes,
+            // Undocumented: what was persisted has been deleted.
+            deleted?: 1,
+          ) => {
+            if (generation == autoLoadGeneration && !destroyed) {
+              if (deleted) {
+                await schedule(() => startAgain(initialContent));
+              } else if (changes || content) {
+                const shouldSchedule =
+                  initialLoadPending ||
+                  status == StatusValues.Saving ||
+                  !!pendingScheduledAutoLoads;
+                pendingAutoLoads++;
+                if (shouldSchedule) {
+                  pendingScheduledAutoLoads++;
+                }
+                await tryFinallyAsync(
+                  async () => {
+                    setStatus(StatusValues.Loading);
+                    loads++;
+                    await (shouldSchedule
+                      ? schedule(() => setContentOrChanges(changes ?? content))
+                      : tryFinally(
+                          () => setContentOrChanges(changes ?? content),
+                          () => setStatus(StatusValues.Idle),
+                        ));
+                  },
+                  () => {
+                    if (shouldSchedule) {
+                      pendingScheduledAutoLoads--;
+                    }
+                    if (!--pendingAutoLoads) {
+                      setStatus(StatusValues.Idle);
+                    }
+                  },
+                );
+                if (!pendingAutoLoads) {
+                  await saveAfterLoading();
+                }
+              } else if (status == StatusValues.Saving) {
+                autoLoadAfterSaveGeneration = generation;
+              } else {
+                await load();
               }
-              await tryFinallyAsync(
-                async () => {
-                  setStatus(StatusValues.Loading);
-                  loads++;
-                  await (shouldSchedule
-                    ? schedule(() => setContentOrChanges(changes ?? content))
-                    : tryFinally(
-                        () => setContentOrChanges(changes ?? content),
-                        () => setStatus(StatusValues.Idle),
-                      ));
-                },
-                () => {
-                  if (shouldSchedule) {
-                    pendingScheduledAutoLoads--;
-                  }
-                  if (!--pendingAutoLoads) {
-                    setStatus(StatusValues.Idle);
-                  }
-                },
-              );
-              if (!pendingAutoLoads) {
-                await saveAfterLoading();
-              }
-            } else if (status == StatusValues.Saving) {
-              autoLoadAfterSaveGeneration = generation;
-            } else {
-              await load();
             }
-          }
-        });
+          },
+        );
         if (generation == autoLoadGeneration && !destroyed) {
           autoLoadHandle = handle;
         } else if (!isUndefined(handle)) {

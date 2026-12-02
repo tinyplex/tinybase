@@ -1,4 +1,8 @@
-import {createMergeableStore, createStore} from 'tinybase';
+import {
+  createMergeableStore,
+  createStore,
+  jsonStringWithUndefined,
+} from 'tinybase';
 import {
   createLocalPersister,
   createOpfsPersister,
@@ -133,6 +137,104 @@ describe.each([
       expect(store.getValues()).toEqual({species: 'dog'});
       await persister.destroy();
       storage.removeItem(storageName);
+    });
+
+    describe('when another tab deletes what was saved', () => {
+      // Waits for whatever the Persister has scheduled, such as saving.
+      const settle = async (persister: {
+        schedule: (...actions: (() => Promise<void>)[]) => Promise<unknown>;
+      }) => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await persister.schedule(async () => {});
+      };
+
+      const savedElsewhere = (
+        storageName: string,
+        newValue: string | null,
+        key: string | null = storageName,
+      ) => {
+        if (key == null) {
+          storage.clear();
+        } else if (newValue == null) {
+          storage.removeItem(storageName);
+        } else {
+          storage.setItem(storageName, newValue);
+        }
+        window.dispatchEvent(
+          new StorageEvent('storage', {key, newValue, storageArea: storage}),
+        );
+      };
+
+      test.each([
+        ['removed', 'deleted' as string | null],
+        ['cleared with everything else', null],
+      ])(
+        'starts again from nothing when it is %s, and saves nothing back',
+        async (_how, key) => {
+          const storageName = 'deleted' + Math.random();
+          const store = createStoreOrMergeableStore();
+          const persister = createPersister(store, storageName);
+          await persister.startAutoPersisting();
+          store.setValue('species', 'dog');
+          await settle(persister);
+
+          savedElsewhere(storageName, null, key == null ? null : storageName);
+          await settle(persister);
+          expect(store.getValues()).toEqual({});
+          expect(storage.getItem(storageName)).toBeNull();
+
+          // What that tab saves next is then loaded as it is.
+          const fresh = createStoreOrMergeableStore().setValue('color', 'red');
+          savedElsewhere(
+            storageName,
+            jsonStringWithUndefined(
+              'getMergeableContent' in fresh
+                ? (fresh as any).getMergeableContent()
+                : fresh.getContent(),
+            ),
+          );
+          await settle(persister);
+          expect(store.getValues()).toEqual({color: 'red'});
+          await persister.destroy();
+          storage.removeItem(storageName);
+        },
+      );
+
+      test('starts again from any initial content', async () => {
+        const storageName = 'deleted-initial' + Math.random();
+        const store = createStoreOrMergeableStore();
+        const persister = createPersister(store, storageName);
+        await persister.startAutoPersisting([{}, {species: 'cat'}]);
+        store.setValue('species', 'dog').setValue('color', 'brown');
+        await settle(persister);
+
+        savedElsewhere(storageName, null);
+        await settle(persister);
+        expect(store.getValues()).toEqual({species: 'cat'});
+        expect(storage.getItem(storageName)).toBeNull();
+
+        // Then a change here is saved as usual.
+        store.setValue('color', 'white');
+        await settle(persister);
+        expect(storage.getItem(storageName)).toMatch(/white/);
+        await persister.destroy();
+        storage.removeItem(storageName);
+      });
+
+      test('ignores another item being deleted', async () => {
+        const storageName = 'kept' + Math.random();
+        const store = createStoreOrMergeableStore();
+        const persister = createPersister(store, storageName);
+        await persister.startAutoPersisting();
+        store.setValue('species', 'dog');
+        await settle(persister);
+
+        savedElsewhere('other' + Math.random(), null, 'other');
+        await settle(persister);
+        expect(store.getValues()).toEqual({species: 'dog'});
+        await persister.destroy();
+        storage.removeItem(storageName);
+      });
     });
 
     test('reports content that is not an array', async () => {

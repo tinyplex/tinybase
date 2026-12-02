@@ -19,7 +19,12 @@ import {
   jsonParseWithUndefined,
   jsonStringWithUndefined,
 } from '../../common/json.ts';
-import {addEventListener, ifNotNullish, WINDOW} from '../../common/other.ts';
+import {
+  addEventListener,
+  ifNotNullish,
+  isNull,
+  WINDOW,
+} from '../../common/other.ts';
 import {STORAGE} from '../../common/strings.ts';
 import {createCustomPersister} from '../common/create.ts';
 
@@ -47,9 +52,17 @@ const createStoragePersister = (
     listener: PersisterListener<PersistsType.StoreOrMergeableStore>,
   ): (() => void) =>
     addEventListener(WINDOW, STORAGE, (event: StorageEvent): void => {
-      if (event.storageArea === storage && event.key === storageName) {
+      // Clearing the whole storage names no key.
+      if (
+        event.storageArea === storage &&
+        (event.key === storageName || isNull(event.key))
+      ) {
         void tryCatchIgnore(
-          () => listener(jsonParseWithUndefined(event.newValue as string)),
+          () =>
+            isNull(event.newValue) && isNull(storage.getItem(storageName))
+              ? // Deleted in another tab: start again, never save it back.
+                (listener as any)(undefined, undefined, 1)
+              : listener(jsonParseWithUndefined(event.newValue as string)),
           onIgnoredError,
         );
       }
