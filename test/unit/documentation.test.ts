@@ -218,6 +218,10 @@ const TINYBASE_SOURCE_MODULES: {[path: string]: string} = {
   'svelte/internal/disclose-version': resolve(
     'node_modules/svelte/src/internal/disclose-version.js',
   ),
+  // Its default export is for servers, and so never initializes the DOM.
+  'svelte/internal/init-operations': resolve(
+    'node_modules/svelte/src/internal/init-operations.js',
+  ),
   'svelte/reactivity': resolve(
     'node_modules/svelte/src/reactivity/index-client.js',
   ),

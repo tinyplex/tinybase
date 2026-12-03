@@ -112,6 +112,15 @@ Until now, a subclass had to keep hold of these itself, but could not do so in a
 field: its createPersister method is called before its fields are initialized,
 which then discards them.
 
+## Svelte 5.60
+
+The ui-svelte module, ui-svelte-dom module, and ui-svelte-inspector module now
+require v5.60 or later of the `svelte` module, up from v5.57. Svelte 5.60 no
+longer prepares the DOM for components compiled by an earlier version, so the
+components that TinyBase compiles when it is built could fail to render with it,
+unless something else in the app had already done so. They are now compiled
+with Svelte 5.60, and so need it. No code of your own needs to change.
+
 ## Reliability And Hardening
 
 - Deleting a Metric now tells its listeners that its value has gone, and
