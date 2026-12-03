@@ -37,10 +37,13 @@
     class="previous"
     disabled={offset == 0}
     onclick={() => props.onChange(mathMax(0, offset - limit))}
-    >{LEFT_ARROW}</button
-  ><button
+  >
+    {LEFT_ARROW}
+  </button><button
     class="next"
     disabled={offset + limit >= props.total}
-    onclick={() => props.onChange(offset + limit)}>{RIGHT_ARROW}</button
-  >{rangeLabel}
+    onclick={() => props.onChange(offset + limit)}
+  >
+    {RIGHT_ARROW}
+  </button>{rangeLabel}
 {/if}{totalLabel}

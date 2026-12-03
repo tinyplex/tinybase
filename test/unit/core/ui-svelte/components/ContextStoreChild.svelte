@@ -38,18 +38,19 @@
 </script>
 
 {#if mode === 'tables'}
-  <span><TablesView store={storeId} /></span><span
-    >{JSON.stringify(tables.current)}</span
-  >
+  <span><TablesView store={storeId} /></span><span>
+    {JSON.stringify(tables.current)}
+  </span>
 {:else if mode === 'table'}
-  <span><TableView tableId="t1" store={storeId} /></span><span
-    >{JSON.stringify(table.current)}</span
-  >
+  <span><TableView tableId="t1" store={storeId} /></span><span>
+    {JSON.stringify(table.current)}
+  </span>
 {:else if mode === 'row'}
-  <span><RowView tableId="t1" rowId="r1" store={storeId} /></span><span
-    >{JSON.stringify(row.current)}</span
-  >
+  <span><RowView tableId="t1" rowId="r1" store={storeId} /></span><span>
+    {JSON.stringify(row.current)}
+  </span>
 {:else if mode === 'cell'}
-  <span><CellView tableId="t1" rowId="r1" cellId="c1" store={storeId} /></span
-  ><span>{JSON.stringify(cell.current)}</span>
+  <span>
+    <CellView tableId="t1" rowId="r1" cellId="c1" store={storeId} />
+  </span><span>{JSON.stringify(cell.current)}</span>
 {/if}
