@@ -94,8 +94,8 @@
    * itself: in a method that a Worker calls, or when an alarm goes off, for
    * example. Any change made to the MergeableStore is sent to the clients, and
    * is saved, just as if it had come from one of them. It is not checked by the
-   * canWriteCell and canWriteValue methods, which only decide what clients may
-   * write.
+   * canWriteCell method and canWriteValue method, which only decide what
+   * clients may write.
    *
    * This is the Persister that the createPersister method returned. There is no
    * need to keep hold of it yourself, which is hard to do: that method is
@@ -113,7 +113,7 @@
    * constructor.
    *
    * The Durable Object starts loading and saving automatically, and so there is
-   * no need to do that with this Persister. But you can wait for its `save`
+   * no need to do that with this Persister. But you can wait for its save
    * method before responding to a call, for example, or destroy it before
    * deleting everything that the Durable Object has stored.
    * @returns The Persister being used by the Durable Object, or `undefined` if

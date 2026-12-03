@@ -287,8 +287,8 @@ closeShop() {
 ```
 
 Every client is sent the changes that you make to the MergeableStore, and they
-are saved. They are not checked by the canWriteCell and canWriteValue methods,
-which only decide what clients can write.
+are saved. They are not checked by the canWriteCell method and
+canWriteValue method, which only decide what clients can write.
 
 Use this method rather than keeping the Persister or the MergeableStore in a
 field of your class. The createPersister method is called while the Durable

@@ -167,9 +167,9 @@ which then discards them.
   path's. A client chooses its own Id, and the Workers runtime does not keep the
   same tag twice for a WebSocket. So until now, the path could be lost: if that
   was the only client, the getPathId method, and the path passed to the
-  canWriteCell and canWriteValue methods, were empty. Where requests with
-  several paths are sent to one Durable Object, a client is also no longer
-  mistaken for another whose path is the same as its Id.
+  canWriteCell method and canWriteValue method, were empty. Where requests
+  with several paths are sent to one Durable Object, a client is also no
+  longer mistaken for another whose path is the same as its Id.
 - A LocalPersister or SessionPersister that loads from a key that nothing has
   been saved to now finds nothing there, and so uses any initial content it is
   given, without reporting an error. Until now, it read the missing key as
