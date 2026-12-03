@@ -198,10 +198,6 @@ options object to the createWsServer function with an `authorize` function, and
 optionally `canWriteCell` and `canWriteValue` functions:
 
 ```js
-import {createWsSynchronizer} from 'tinybase/synchronizers/synchronizer-ws-client';
-import {createWsServer} from 'tinybase/synchronizers/synchronizer-ws-server';
-import {WebSocket, WebSocketServer} from 'ws';
-
 const getRole = (request) =>
   new URL(request.url, 'http://localhost').searchParams.get('role');
 
