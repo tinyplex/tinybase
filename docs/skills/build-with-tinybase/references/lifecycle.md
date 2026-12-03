@@ -155,8 +155,20 @@ that it converges back.
   `canWriteCell`, any client may still write any Value, and vice versa.
 - Converging back removes data in the client's synced MergeableStore that it
   may not write and the server lacks. Keep client-only data in another Store.
+- `authorize` only runs as a client joins. Since v10.2, find a connected
+  client's context with `getClientAccess(pathId, clientId)`, and remove it with
+  `closeClient(pathId, clientId, code?, reason?)`. Make `authorize` refuse it
+  first, since clients reconnect. Closing it closes every channel of a shared
+  WebSocket.
 - `WsServerSimple` has no store, so it cannot filter writes. Use the
   `WebSocketServer`'s own `verifyClient` option to accept or refuse connections.
+
+Since v10.2, `getPersister(pathId)` returns the Persister for a path, and
+through it the MergeableStore that its clients sync with, so that the server can
+read or change their data. Changes made there are sent to the path's clients
+and saved, and are not checked by `canWriteCell` or `canWriteValue`. A path only
+has a Persister while it has clients, so this is `undefined` until the first
+has joined and the Persister has loaded, and once the last has left.
 
 The client Ids that `WsServer` exposes derive from the `Sec-WebSocket-Key`
 header. They change across reconnections and are not authenticated identities.

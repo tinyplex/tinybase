@@ -101,7 +101,18 @@ MergeableStore. Two Persisters fit:
 
 Prefer the SQLite variant for anything beyond trivial data. Do not call
 `load()`, `startAutoPersisting()`, or `destroy()` on it yourself — return the
-Persister and `WsServerDurableObject` manages its lifecycle.
+Persister and `WsServerDurableObject` manages its lifecycle. The one exception
+is to `await this.getPersister().destroy()` before `ctx.storage.deleteAll()`, so
+that nothing is saved again afterwards.
+
+Since v10.2, use `this.getPersister()?.getStore()` to read or change the data on
+the server, in an RPC method or an alarm for example. Changes are saved and sent
+to every client, and are not checked by `canWriteCell` or `canWriteValue`. Never
+keep the Persister or its MergeableStore in a class field: `createPersister()`
+is called from the `super` constructor, and the subclass's fields are only
+initialized, and so reset, after that. For the same reason, `getPersister()`
+returns `undefined` in the constructor. To use it at startup, do so inside
+`ctx.blockConcurrencyWhile(async () => {...})`, after calling `super`.
 
 Neither Persister accepts a plain Store. Always `createMergeableStore()`.
 
@@ -145,7 +156,7 @@ Override only what is needed. Every method has a working default.
 | ------------------------------------------------------------- | -------------------------------------------------------- |
 | `createPersister()`                                           | Return a server-side Persister, or nothing               |
 | `getPathId()`                                                 | The path this instance serves                            |
-| `getClientIds()`                                              | Currently connected client Ids                           |
+| `getClientIds()`                                              | Currently connected client Ids, and any still closing    |
 | `getFragmentSize()`                                           | Message fragment size, or `undefined` for no fragmenting |
 | `getRequestTimeoutSeconds()`                                  | Synchronization request timeout                          |
 | `onPathId(pathId, addedOrRemoved)`                            | A path started or stopped being served                   |
@@ -157,6 +168,16 @@ Override only what is needed. Every method has a working default.
 | `canWriteValue(pathId, valueId, value, context)`              | Whether a client may write a Value                       |
 
 `addedOrRemoved` is `1` for added and `-1` for removed.
+
+## Methods To Call
+
+Since v10.2, these can be called, but need not be overridden:
+
+| Method                                  | Purpose                                                         |
+| --------------------------------------- | --------------------------------------------------------------- |
+| `getPersister()`                        | The Persister in use, and through it the MergeableStore         |
+| `getClientAccess(clientId)`             | What `authorize` returned for a client, including its `context` |
+| `closeClient(clientId, code?, reason?)` | Close a client, and use nothing more that it sends              |
 
 ## Authentication
 
@@ -174,6 +195,13 @@ survives hibernation; keep it within Cloudflare's 2,048-byte attachment limit.
 Overriding any of these makes `fetch` asynchronous, so await `super.fetch()` if
 you override that too, and override `createPersister` as well, since otherwise
 the Durable Object keeps an in-memory MergeableStore that eviction discards.
+
+`authorize` only runs as a client joins. To remove one that is already connected
+since v10.2, when its user logs out for example, loop through `getClientIds()`,
+compare the `context` from `getClientAccess(clientId)`, and call
+`closeClient(clientId, 4001, 'Logged out')`. Revoke the user's session first:
+clients reconnect, so `authorize` must already refuse them. Do not read
+WebSocket attachments or tags yourself: their format is private.
 
 To scope a client to a verified user or tenant by path, write the worker's
 `fetch` handler directly: validate the request, then forward a request of your
