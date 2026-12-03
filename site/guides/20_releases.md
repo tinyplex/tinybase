@@ -161,10 +161,11 @@ with Svelte 5.60, and so need it. No code of your own needs to change.
 - A LocalPersister or SessionPersister whose saved data is deleted elsewhere,
   by another tab removing its key or clearing the storage, now starts again
   from nothing, or from the initial content that its startAutoLoad method was
-  given. Until now, it kept what was deleted, and its next save brought it
-  back. A Store was usually replaced by what the other tab then saved, but a
-  MergeableStore, which now merges it, would have undone a reset made in any
-  other tab.
+  given, and then loads anything saved since. Until now, it kept what was
+  deleted, and its next save brought it back. A Store was usually replaced by
+  what the other tab then saved, but a MergeableStore, which now merges it,
+  would have undone a reset made in any other tab. So a tab that deletes what
+  was saved and at once saves its own replaces what the others have.
 - A MergeableStore that merges newer stamps now reports them as changes, even
   if its content stays the same. That is so when a Cell or Value is set to what
   it already was, or when one that was never there is deleted. Until now, a
