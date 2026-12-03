@@ -200,6 +200,56 @@ describe.each([
         },
       );
 
+      test.each([
+        ['removed', 'replaced' as string | null],
+        ['cleared with everything else', null],
+      ])(
+        'is replaced, not merged, by what is saved at once after it is %s',
+        async (_how, key) => {
+          const storageName = 'replaced' + Math.random();
+          const store = createStoreOrMergeableStore();
+          const persister = createPersister(store, storageName);
+          await persister.startAutoPersisting();
+          store.setValue('species', 'dog');
+          await settle(persister);
+
+          // Both happen before this tab hears of either.
+          const fresh = createStoreOrMergeableStore().setValue('color', 'red');
+          const newValue = jsonStringWithUndefined(
+            'getMergeableContent' in fresh
+              ? (fresh as any).getMergeableContent()
+              : fresh.getContent(),
+          );
+          const oldValue = storage.getItem(storageName);
+          if (key == null) {
+            storage.clear();
+          } else {
+            storage.removeItem(storageName);
+          }
+          storage.setItem(storageName, newValue);
+          window.dispatchEvent(
+            new StorageEvent(
+              'storage',
+              key == null
+                ? {key: null, storageArea: storage}
+                : {key: storageName, oldValue, storageArea: storage},
+            ),
+          );
+          window.dispatchEvent(
+            new StorageEvent('storage', {
+              key: storageName,
+              newValue,
+              storageArea: storage,
+            }),
+          );
+          await settle(persister);
+          expect(store.getValues()).toEqual({color: 'red'});
+          expect(storage.getItem(storageName)).toBe(newValue);
+          await persister.destroy();
+          storage.removeItem(storageName);
+        },
+      );
+
       test('starts again from any initial content', async () => {
         const storageName = 'deleted-initial' + Math.random();
         const store = createStoreOrMergeableStore();

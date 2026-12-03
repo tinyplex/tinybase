@@ -153,8 +153,9 @@
  *
  * Since v10.2, if what it saved is deleted elsewhere while it is automatically
  * loading, or the session storage is cleared, the Store starts again from
- * nothing, or from the initial content given to the startAutoLoad method. It
- * no longer keeps what was deleted, for its next save to bring back.
+ * nothing, or from the initial content given to the startAutoLoad method, and
+ * then loads anything saved since. It no longer keeps what was deleted, for its
+ * next save to bring back.
  * @param store The Store or MergeableStore to persist.
  * @param storageName The unique key to identify the storage location.
  * @param onIgnoredError An optional handler for the errors that the Persister
@@ -196,10 +197,11 @@
  *
  * Since v10.2, if another tab deletes what it saved while it is automatically
  * loading, or clears the local storage, the Store starts again from nothing,
- * or from the initial content given to the startAutoLoad method. It no longer
- * keeps what was deleted, for its next save to bring back: a MergeableStore,
- * which merges what another tab saves, would otherwise undo a reset made in
- * another tab.
+ * or from the initial content given to the startAutoLoad method, and then
+ * loads anything saved since. It no longer keeps what was deleted, for its next
+ * save to bring back: a MergeableStore, which merges what another tab saves,
+ * would otherwise undo a reset made in another tab. So another tab that deletes
+ * what was saved and saves its own in its place replaces what this one has.
  * @param store The Store or MergeableStore to persist.
  * @param storageName The unique key to identify the storage location.
  * @param onIgnoredError An optional handler for the errors that the Persister

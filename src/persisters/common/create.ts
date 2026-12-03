@@ -410,6 +410,9 @@ export const createCustomPersister = <
             if (generation == autoLoadGeneration && !destroyed) {
               if (deleted) {
                 await schedule(() => startAgain(initialContent));
+                // What has been saved since, perhaps before this was heard
+                // of, replaces what was deleted rather than merging with it.
+                await load();
               } else if (changes || content) {
                 const shouldSchedule =
                   initialLoadPending ||
