@@ -92,12 +92,26 @@ first make sure that it would be refused, as here. The WsServerDurableObject
 class has the same two methods, and they still work once it has hibernated.
 There is more in the Closing Clients section of the Using A Synchronizer guide.
 
-## Using A Durable Object's Data
+## Using A Server's Data
 
-The new getPersister method of the WsServerDurableObject class returns the
-Persister that it is using, and so also its MergeableStore. Use it to read or
-change the data in a method that a Worker calls, for example, or when an alarm
-goes off. Every client is sent the changes:
+The new getPersister method of the WsServer returns the Persister that it is
+using for a path, and so also the MergeableStore that the path's clients
+synchronize with. Use it to read or change their data on the server: when some
+other request arrives, for example, or on a timer. Every client on the path is
+sent the changes:
+
+```js ignore
+const shopServer = createWsServer(webSocketServer, createPersisterForPath);
+// ...
+shopServer.getPersister('petShop')?.getStore().setValue('open', false);
+```
+
+A path only has a Persister while it has clients, and so for any other path,
+this is `undefined`.
+
+The WsServerDurableObject class has the same method, though without the path Id
+as its parameter. Use it in a method that a Worker calls, for example, or when
+an alarm goes off:
 
 ```js ignore
 export class ShopDurableObject extends WsServerDurableObject {

@@ -254,6 +254,13 @@ using raw files.
 
 See the createWsServer function documentation for more details.
 
+New in TinyBase v10.2, the server can also read or change a path's data itself.
+The getPersister method returns the Persister that the server is using for a
+path, and so also the MergeableStore that the path's clients synchronize with.
+Every client on the path is sent the changes made to it, and they are saved. A
+path only has a Persister while it has clients, and so for any other path, this
+method returns `undefined`.
+
 ### Authorizing Clients
 
 New in TinyBase v10.1, a WsServer can decide which clients may use a path, and
