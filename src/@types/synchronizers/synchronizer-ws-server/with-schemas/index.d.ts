@@ -17,15 +17,18 @@ import type {
 } from '../../../store/with-schemas/index.d.ts';
 
 /// PathIdsListener
-export type PathIdsListener = (
-  wsServer: WsServer,
-  pathId: Id,
-  addedOrRemoved: IdAddedOrRemoved,
-) => void;
+export type PathIdsListener<Schemas extends OptionalSchemas = OptionalSchemas> =
+  (
+    wsServer: WsServer<Schemas>,
+    pathId: Id,
+    addedOrRemoved: IdAddedOrRemoved,
+  ) => void;
 
 /// ClientIdsListener
-export type ClientIdsListener = (
-  wsServer: WsServer,
+export type ClientIdsListener<
+  Schemas extends OptionalSchemas = OptionalSchemas,
+> = (
+  wsServer: WsServer<Schemas>,
   pathId: Id,
   clientId: Id,
   addedOrRemoved: IdAddedOrRemoved,
@@ -72,11 +75,20 @@ export type WsServerStats = {
 };
 
 /// WsServer
-export interface WsServer {
+export interface WsServer<Schemas extends OptionalSchemas = OptionalSchemas> {
   /// WsServer.getWebSocketServer
   getWebSocketServer(): WebSocketServer;
   /// WsServer.getPathIds
   getPathIds(): Ids;
+  /// WsServer.getPersister
+  getPersister(
+    pathId: Id,
+  ):
+    | Persister<
+        Schemas,
+        Persists.MergeableStoreOnly | Persists.StoreOrMergeableStore
+      >
+    | undefined;
   /// WsServer.getClientIds
   getClientIds(pathId: Id): Ids;
   /// WsServer.getClientAccess
@@ -87,13 +99,16 @@ export interface WsServer {
     clientId: Id,
     code?: number,
     reason?: string,
-  ): WsServer;
+  ): WsServer<Schemas>;
   /// WsServer.addPathIdsListener
-  addPathIdsListener(listener: PathIdsListener): Id;
+  addPathIdsListener(listener: PathIdsListener<Schemas>): Id;
   /// WsServer.addClientIdsListener
-  addClientIdsListener(pathId: IdOrNull, listener: ClientIdsListener): Id;
+  addClientIdsListener(
+    pathId: IdOrNull,
+    listener: ClientIdsListener<Schemas>,
+  ): Id;
   /// WsServer.delListener
-  delListener(listenerId: Id): WsServer;
+  delListener(listenerId: Id): WsServer<Schemas>;
   /// WsServer.getStats
   getStats(): WsServerStats;
   /// WsServer.destroy
@@ -153,7 +168,7 @@ export function createWsServer<
   onIgnoredError?: (error: any) => void,
   requestTimeoutSeconds?: number,
   fragmentSize?: number,
-): WsServer;
+): WsServer<Schemas>;
 
 /// createWsServer.2
 export function createWsServer<
@@ -165,4 +180,4 @@ export function createWsServer<
 >(
   webSocketServer: WebSocketServer,
   options: WsServerOptions<Schemas, PathPersister>,
-): WsServer;
+): WsServer<Schemas>;

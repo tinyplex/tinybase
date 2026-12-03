@@ -2,6 +2,7 @@ import {EventEmitter, once} from 'events';
 import type {IncomingMessage} from 'http';
 import type {Id, MergeableStore} from 'tinybase';
 import {createMergeableStore} from 'tinybase';
+import type {Persister, Persists} from 'tinybase/persisters';
 import {createCustomPersister} from 'tinybase/persisters';
 import type {Synchronizer} from 'tinybase/synchronizers';
 import {createWsSynchronizer} from 'tinybase/synchronizers/synchronizer-ws-client';
@@ -955,6 +956,153 @@ describe('closing clients', () => {
       await pause(1100);
       expect(serverStore.getValues()).toEqual({open: true});
       expect(other.sent.join()).not.toContain('closed');
+    },
+  );
+});
+
+describe('getPersister', () => {
+  const MODES: [string, WsServerOptions<any>][] = [
+    ['relaying', {}],
+    ['authorizing', {authorize: authorizeByRole}],
+  ];
+  const URL = '/shop?role=staff';
+
+  const createTestPersister = (
+    saved: any[] = [],
+    onLoad: () => void = () => {},
+  ): Persister<Persists.MergeableStoreOnly> =>
+    createCustomPersister(
+      createMergeableStore('server', getNow),
+      async () => {
+        onLoad();
+        return saved.at(-1);
+      },
+      async (getContent) => {
+        saved.push(getContent());
+      },
+      () => 0,
+      () => {},
+      undefined,
+      2,
+    );
+
+  const FORMS: [string, (persister: Persister<any>) => any][] = [
+    ['returned', (persister) => persister],
+    ['resolved', (persister) => pause(1).then(() => persister)],
+    ['returned with a callback', (persister) => [persister, () => {}]],
+    [
+      'resolved with a callback',
+      (persister) => pause(1).then(() => [persister, () => {}]),
+    ],
+  ];
+
+  test.each(
+    MODES.flatMap(([mode, options]) =>
+      FORMS.map(([form, create]) => [mode, form, options, create] as const),
+    ),
+  )('%s: is the one created, %s', async (_, _form, options, create) => {
+    const saved: any[] = [];
+    const persister = createTestPersister(saved);
+    const [wsServer, port] = await createServer({
+      ...options,
+      createPersisterForPath: () => create(persister),
+    });
+    expect(wsServer.getPersister('shop')).toBeUndefined();
+
+    const [store1] = await openClient(port, URL);
+    const [store2] = await openClient(port, URL);
+    expect(wsServer.getPersister('shop')).toBe(persister);
+    expect(wsServer.getPersister('office')).toBeUndefined();
+
+    store1.setValue('open', true);
+    await pause();
+    const store = wsServer.getPersister('shop')!.getStore();
+    expect(store.getValues()).toEqual({open: true});
+
+    store.setValue('employees', 2);
+    await pause();
+    [store1, store2].forEach((clientStore) =>
+      expect(clientStore.getValues()).toEqual({open: true, employees: 2}),
+    );
+    expect(saved.at(-1)[1][0].employees[0]).toEqual(2);
+  });
+
+  test('is undefined if there is no persister', async () => {
+    const [wsServer1, port1] = await createServer({});
+    await openClient(port1, URL);
+    expect(wsServer1.getClientIds('shop')).toHaveLength(1);
+    expect(wsServer1.getPersister('shop')).toBeUndefined();
+
+    const [wsServer2, port2] = await createServer({
+      createPersisterForPath: () => undefined,
+    });
+    await openClient(port2, URL);
+    expect(wsServer2.getClientIds('shop')).toHaveLength(1);
+    expect(wsServer2.getPersister('shop')).toBeUndefined();
+  });
+
+  test('is for the in-memory store if there is no other', async () => {
+    const [wsServer, port] = await createServer({authorize: authorizeByRole});
+    // That store uses the real time, and so this one must too.
+    const [staffStore] = await openClient(port, URL, createMergeableStore());
+    const store = wsServer.getPersister('shop')!.getStore();
+    staffStore.setValue('open', true);
+    await pause();
+    expect(store.getValues()).toEqual({open: true});
+
+    store.setValue('open', false);
+    await pause();
+    expect(staffStore.getValues()).toEqual({open: false});
+  });
+
+  test.each(MODES)(
+    '%s: is not there until it has loaded and started',
+    async (_, options) => {
+      const seen: any[] = [];
+      const persister = createTestPersister([], () =>
+        seen.push(['load', wsServer.getPersister('shop')]),
+      );
+      const [wsServer, port] = await createServer({
+        ...options,
+        createPersisterForPath: () => [
+          persister,
+          () => seen.push(['then', wsServer.getPersister('shop')]),
+        ],
+      });
+      await openClient(port, URL);
+      expect(seen).toEqual([
+        ['load', undefined],
+        ['then', undefined],
+      ]);
+      expect(wsServer.getPersister('shop')).toBe(persister);
+    },
+  );
+
+  test.each(MODES)(
+    '%s: is not there once the path has started to stop',
+    async (_, options) => {
+      const persisters: Persister<any>[] = [];
+      const [wsServer, port] = await createServer({
+        ...options,
+        createPersisterForPath: () => {
+          persisters.push(createTestPersister());
+          return persisters.at(-1);
+        },
+      });
+      const [, synchronizer] = await openClient(port, URL);
+      expect(wsServer.getPersister('shop')).toBe(persisters[0]);
+      await synchronizer.destroy();
+      await pause();
+      expect(wsServer.getPathIds()).toEqual([]);
+      expect(wsServer.getPersister('shop')).toBeUndefined();
+
+      await openClient(port, URL);
+      expect(persisters).toHaveLength(2);
+      expect(wsServer.getPersister('shop')).toBe(persisters[1]);
+      const destroying = wsServer.destroy();
+      expect(wsServer.getPersister('shop')).toBeUndefined();
+      await destroying;
+      expect(wsServer.getPersister('shop')).toBeUndefined();
     },
   );
 });

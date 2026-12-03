@@ -71,6 +71,12 @@ export interface WsServer {
   getWebSocketServer(): WebSocketServer;
   /// WsServer.getPathIds
   getPathIds(): Ids;
+  /// WsServer.getPersister
+  getPersister(
+    pathId: Id,
+  ):
+    | Persister<Persists.MergeableStoreOnly | Persists.StoreOrMergeableStore>
+    | undefined;
   /// WsServer.getClientIds
   getClientIds(pathId: Id): Ids;
   /// WsServer.getClientAccess

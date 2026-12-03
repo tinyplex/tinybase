@@ -960,6 +960,16 @@ export const createWsServer = (<
   ): ClientAccess | undefined =>
     getOpenClient(mapGet(paths, pathId), clientId)?.[2];
 
+  // A path's Persister is only offered once it has loaded and started
+  // synchronizing, and no longer once the path has begun to stop.
+  const getPersister = (pathId: Id): PathPersister | undefined =>
+    ifNotUndefined(mapGet(paths, pathId), (path) =>
+      path[Path.ServerClient][ServerClient.State] == State.Ready &&
+      !path[Path.Stopping]
+        ? path[Path.ServerClient][ServerClient.Persister]
+        : undefined,
+    );
+
   const closeClient = (
     pathId: Id,
     clientId: Id,
@@ -1075,6 +1085,7 @@ export const createWsServer = (<
   const wsServer = {
     getWebSocketServer,
     getPathIds,
+    getPersister,
     getClientIds,
     getClientAccess,
     closeClient,

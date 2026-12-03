@@ -276,6 +276,84 @@
    */
   /// WsServer.getPathIds
   /**
+   * The getPersister method is used to get the Persister that the WsServer is
+   * using for a path, and from that, the MergeableStore that the path's clients
+   * synchronize with.
+   *
+   * This is useful for when the server needs to read or change a path's data
+   * itself: in response to some other request, or on a timer, for example. Any
+   * change made to the MergeableStore is sent to the path's clients, and is
+   * saved, just as if it had come from one of them. It is not checked by the
+   * CanWriteCell and CanWriteValue functions, which only decide what clients
+   * may write.
+   *
+   * This is the Persister that the `createPersisterForPath` function created
+   * for the path. If there is no such function, but clients are authorized,
+   * this is a Persister that saves nothing, for the in-memory MergeableStore
+   * that the path then uses. Otherwise, this is `undefined`.
+   *
+   * A path only has a Persister while it has clients: one is created as the
+   * first client joins, and destroyed once the last one has left. So this is
+   * also `undefined` until the Persister has loaded and started to synchronize,
+   * and from the moment that the path starts to stop. To change a path's data
+   * as soon as it has loaded, have the `createPersisterForPath` function return
+   * a callback too, as described for the createWsServer function.
+   *
+   * The WsServer starts loading and saving automatically, and so there is no
+   * need to do that with this Persister. But you can wait for its save method
+   * before responding to a request, for example.
+   * @param pathId The Id of the path.
+   * @returns The Persister being used for the path, or `undefined` if there is
+   * none.
+   * @example
+   * This example creates a WsServer that persists each path's data to a file.
+   * The server then closes the shop, and the client sees that it has closed.
+   *
+   * ```js
+   * import {mkdirSync, rmSync} from 'fs';
+   * import {createMergeableStore} from 'tinybase';
+   * import {createFilePersister} from 'tinybase/persisters/persister-file';
+   * import {createWsSynchronizer} from 'tinybase/synchronizers/synchronizer-ws-client';
+   * import {createWsServer} from 'tinybase/synchronizers/synchronizer-ws-server';
+   * import {WebSocket, WebSocketServer} from 'ws';
+   *
+   * mkdirSync('./tmp', {recursive: true});
+   * const server = createWsServer(
+   *   new WebSocketServer({port: 8047}),
+   *   (pathId) =>
+   *     createFilePersister(createMergeableStore(), `./tmp/${pathId}.json`),
+   * );
+   *
+   * const clientStore = createMergeableStore();
+   * clientStore.setValue('open', true);
+   * const synchronizer = await createWsSynchronizer(
+   *   clientStore,
+   *   new WebSocket('ws://localhost:8047/petShop'),
+   * );
+   * await synchronizer.startSync();
+   * // ...
+   *
+   * const serverStore = server.getPersister('petShop').getStore();
+   * console.log(serverStore.getValues());
+   * // -> {open: true}
+   *
+   * serverStore.setValue('open', false);
+   * // ...
+   * console.log(clientStore.getValues());
+   * // -> {open: false}
+   *
+   * console.log(server.getPersister('office'));
+   * // -> undefined
+   *
+   * await synchronizer.destroy();
+   * await server.destroy();
+   * rmSync('./tmp/petShop.json');
+   * ```
+   * @category Getter
+   * @since v10.2.0
+   */
+  /// WsServer.getPersister
+  /**
    * The getClientIds method returns the active clients that the WsServer is
    * handling for a given path. These connection-scoped Ids are derived from
    * the `Sec-WebSocket-Key` header. They are not authenticated identities and
