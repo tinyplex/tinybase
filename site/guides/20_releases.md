@@ -11,9 +11,9 @@ highlighted features.
 
 A MergeableStore marks a Cell or Value that has been deleted with an `undefined`
 value in its MergeableContent and MergeableChanges. Plain JSON turns that into
-`null`, which is a valid Cell or Value, and so content serialized with
-`JSON.stringify` alone brought deleted Cells and Values back as `null` ones when
-it was set or merged into another MergeableStore. The new
+`null`, which is a valid Cell or Value, and so a deleted Cell or Value came back
+as a `null` one when content serialized with `JSON.stringify` alone was set or
+merged into another MergeableStore. The new
 jsonStringWithUndefined function and jsonParseWithUndefined function keep them
 deleted:
 
@@ -191,9 +191,9 @@ with Svelte 5.60, and so need it. No code of your own needs to change.
   path's. A client chooses its own Id, and the Workers runtime does not keep the
   same tag twice for a WebSocket. So until now, the path could be lost: if that
   was the only client, the getPathId method, and the path passed to the
-  canWriteCell method and canWriteValue method, were empty. Where requests
-  with several paths are sent to one Durable Object, a client is also no
-  longer mistaken for another whose path is the same as its Id.
+  canWriteCell method and canWriteValue method, were empty. A client is also no
+  longer mistaken for another whose path is the same as its Id, which could
+  happen when requests with several paths are sent to one Durable Object.
 - A LocalPersister or SessionPersister that loads from a key that nothing has
   been saved to now finds nothing there, and so uses any initial content it is
   given, without reporting an error. Until now, it read the missing key as
