@@ -900,6 +900,7 @@ var createCustomPersister = (store, getPersisted, setPersisted, addPersisterList
             if (generation == autoLoadGeneration && !destroyed) {
               if (deleted) {
                 await schedule(() => startAgain(initialContent));
+                await load();
               } else if (changes || content) {
                 const shouldSchedule = initialLoadPending || status == 2 || !!pendingScheduledAutoLoads;
                 pendingAutoLoads++;

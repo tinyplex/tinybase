@@ -1188,6 +1188,7 @@ var createCustomPersister = (store, getPersisted, setPersisted, addPersisterList
             if (generation == autoLoadGeneration && !destroyed) {
               if (deleted) {
                 await schedule(() => startAgain(initialContent));
+                await load();
               } else if (changes || content) {
                 const shouldSchedule = initialLoadPending || status == 2 || !!pendingScheduledAutoLoads;
                 pendingAutoLoads++;
@@ -1481,10 +1482,7 @@ var createStoragePersister = (store, storageName, storage, onIgnoredError) => {
   const addPersisterListener = (listener) => addEventListener(WINDOW, STORAGE, (event2) => {
     if (event2.storageArea === storage && (event2.key === storageName || isNull(event2.key))) {
       void tryCatchIgnore(
-        () => isNull(event2.newValue) && isNull(storage.getItem(storageName)) ? (
-          // Deleted in another tab: start again, never save it back.
-          listener(void 0, void 0, 1)
-        ) : listener(jsonParseWithUndefined(event2.newValue)),
+        () => isNull(event2.newValue) && (!isNull(event2.oldValue) || isNull(event2.key) || isNull(storage.getItem(storageName))) ? listener(void 0, void 0, 1) : listener(jsonParseWithUndefined(event2.newValue)),
         onIgnoredError
       );
     }
