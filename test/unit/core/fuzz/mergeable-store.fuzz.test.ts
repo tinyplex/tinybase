@@ -4,28 +4,10 @@ import {test} from 'vitest';
 import type {Random, Trace} from '../../common/fuzz.ts';
 import {code, expectSame, forEachSeed} from '../../common/fuzz.ts';
 
-// Seeded fuzz tests of the changes that a MergeableStore reports for each of
-// its transactions, which are all that a Persister then saves, and all that a
-// Synchronizer then sends, while saving automatically.
-//
-// Several MergeableStores make random changes and merge each other's content.
-// Each has a replica that is given nothing but the changes that it reported,
-// and so must always have the same content, with the same stamps and hashes.
-// That includes stamps that change nothing else: those of a Cell or Value set
-// to what it was already, or of the deletion of one that was never there.
-//
-// Merging the same content again must then change nothing, or MergeableStores
-// that synchronize with each other would never stop.
-//
-//   FUZZ_RUNS=3000 npx vitest run --project unit \
-//     test/unit/core/fuzz/mergeable-store.fuzz.test.ts
-
 const RUNS = 60;
 const STEPS = 60;
 const START_TIME = Date.UTC(2026, 0, 1);
 
-// The clocks of the stores disagree, but by less than the five minutes beyond
-// which a MergeableStore refuses what another has stamped.
 const STORES: readonly (readonly [storeId: Id, clockOffset: number])[] = [
   ['alice', 0],
   ['bob', 60000],

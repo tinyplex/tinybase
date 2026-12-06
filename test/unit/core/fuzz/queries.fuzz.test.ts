@@ -25,12 +25,6 @@ import {test} from 'vitest';
 import type {Random, Trace} from '../../common/fuzz.ts';
 import {code, expectSame, forEachSeed} from '../../common/fuzz.ts';
 
-// Seeded fuzz tests for the Queries module. Each applies a long random
-// sequence of Store changes and query definitions to one Queries object, whose
-// results are maintained incrementally. After every step, those results are
-// compared with the results of a fresh Queries object that has been given the
-// same data and the same definitions, and so has computed them from scratch.
-
 const defaultRuns = 30;
 
 // A longer hunt needs longer than a test is otherwise allowed.
@@ -46,25 +40,15 @@ type Keywords = {
   param: Param;
 };
 
-// One clause of a query definition: how it is written in the trace, and a
-// function that makes the same call.
 type Clause = readonly [source: string, apply: (keywords: Keywords) => void];
 
 // One operation on the Store or the Queries object, in the same two forms.
 type Step = readonly [source: string, run: () => void];
 
-// A Cell that a query can read: the arguments that identify it to a clause,
-// and the values it can take.
 type Column = {path: Ids; values: readonly Cell[]};
 
-// A Cell of a query's result: whether it only ever holds numbers, and the
-// values it can take, if those are known.
 type Selected = {id: Id; numeric: boolean; values?: readonly Cell[]};
 
-// The numbers that are aggregated in a run, and how exactly an incrementally
-// maintained sum or average of them can be expected to match a fresh one. A
-// margin is what to add to a threshold so that no aggregate can be close
-// enough to it for rounding to decide which side it is on.
 type Regime = {
   numbers: readonly number[];
   sum?: number;
@@ -104,8 +88,6 @@ const QUERY_IDS = ['q1', 'q2', 'q3'];
 const PET_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
 const OWNER_IDS = ['o1', 'o2', 'o3'];
 const SPECIES_IDS = ['dog', 'cat', 'fish'];
-// Cells that results often have, for listeners that are registered before
-// any query is defined to choose to sort by.
 const SORTED_CELL_IDS = ['price', 'color', 'species', 'calculated'];
 const ROW_IDS: {[tableId: Id]: Ids} = {
   pets: PET_IDS,
@@ -113,8 +95,6 @@ const ROW_IDS: {[tableId: Id]: Ids} = {
   species: SPECIES_IDS,
 };
 
-// Small integers are summed exactly, however the sum is arrived at. So are the
-// extreme ones, which are chosen so that no sum of them can reach 2 ** 53.
 const REGIMES = {
   small: {
     numbers: [0, 1, 2, 3, -1],
@@ -140,9 +120,6 @@ const REGIMES = {
   },
 } satisfies {[name: string]: Regime};
 
-// The Cells of each Table, with few enough values that joins often match,
-// groups often collide, and conditions are often met. Some of the Ids that
-// pets and owners refer to are of Rows that never exist.
 const getDomains = (
   numbers: readonly number[],
 ): {[tableId: Id]: {[cellId: Id]: readonly Cell[]}} => ({
@@ -167,9 +144,6 @@ const getDomains = (
   },
 });
 
-// The joins that can be made from each root Table: the Id each is known by,
-// the Table it reaches, the join it is made through (if not from the root),
-// and the Cell holding the Id of the Row to join to.
 const JOINS: {
   [tableId: Id]: (readonly [
     alias: Id,
@@ -190,10 +164,6 @@ const JOINS: {
   species: [],
 };
 
-// The ways to aggregate a result Cell: the Id the aggregate is known by, how
-// its arguments are written, those arguments, and how exact it is. The custom
-// ones have differing sets of shortcuts for a value being added, removed, or
-// replaced, each of which has to agree with aggregating from scratch.
 type Aggregate = readonly [
   name: string,
   source: string,
@@ -386,8 +356,6 @@ const randomChange = (random: Random, store: Store, regime: Regime): Step => {
   ])();
 };
 
-// Several changes to the Store in one transaction, which is perhaps then
-// rolled back.
 const randomTransaction = (
   random: Random,
   store: Store,
@@ -478,8 +446,6 @@ const randomQuery = (
     }
     return uniqueId;
   };
-  // Selects a Cell that would be known by one Id, to be known by another if
-  // that differs, or is already taken.
   const addSelect = (
     source: string,
     parameters: unknown[],
@@ -739,10 +705,6 @@ const randomSort = (random: Random, cellIds: Ids): Sort => [
   random.pick([undefined, undefined, 1, 2, 4]),
 ];
 
-// What sorted Row Ids can be compared by. Group Row Ids are arbitrary, and
-// Rows whose Cells tie can be in any order, so it is the sorted Cells that
-// are comparable, rather than the Ids of the Rows they are in. Even those are
-// not if they mix strings with other types, which have no consistent order.
 const getSorted = (
   queries: Queries,
   queryId: Id,
@@ -768,9 +730,6 @@ const getSorted = (
       : rowIds.length;
 };
 
-// Everything that is compared about one query's result. Rows are listed in
-// the order of what identifies them: their Ids, or, for a group, the Cells it
-// is grouped by.
 const getResult = (
   queries: Queries,
   queryId: Id,
@@ -875,14 +834,10 @@ const expectFreshResults = (
 // One call of a listener: what it was listening to, then what it was given.
 type Call = readonly [key: string, ...details: unknown[]];
 
-// What a query's listeners are judged against: its result, and its Row Ids
-// as sorted for each of the listeners to that.
 type State = {tables: {[queryId: Id]: ResultTable}; sorted: Ids[]};
 
 type QuerySort = readonly [queryId: Id, ...sort: Sort];
 
-// Listens to every query, in every way, recording each call. Sometimes one
-// set of listeners is registered for all queries, rather than one for each.
 const addListeners = (
   queries: Queries,
   random: Random,
@@ -956,9 +911,6 @@ const union = (object1: object, object2: object): Ids => [
   ...new Set([...Object.keys(object1), ...Object.keys(object2)]),
 ];
 
-// Whether a result has just one way of being sorted by a Cell. It does not if
-// two of its Rows tie, or if its Cells mix strings with other types, which
-// have no consistent order.
 const hasOneOrder = (table: ResultTable, cellId: Id | undefined): boolean => {
   const cells = Object.values(table).map((row) => row[cellId as Id]);
   const keys: unknown[] = cells.every((cell) => typeof cell == 'string')
@@ -969,8 +921,6 @@ const hasOneOrder = (table: ResultTable, cellId: Id | undefined): boolean => {
   return cellId === undefined || new Set(keys).size == cells.length;
 };
 
-// The calls that listeners should get for the difference between two states:
-// one for each thing that changed, and none for anything that did not.
 const getExpectedCalls = (
   before: State,
   after: State,
@@ -1044,9 +994,6 @@ const getExpectedCalls = (
       expectedCalls.push([`tableCellIds ${queryId}`, tableCellIdChanges]);
     }
   });
-  // The sorted Row Ids of a result with more than one possible order can
-  // change, or not, without there being a way to know. Then it is only
-  // checked that a listener that was called was given the current Ids.
   sorts.forEach(([queryId, cellId], index) => {
     const key = `sorted ${index}`;
     const beforeRowIds = before.sorted[index];
@@ -1153,8 +1100,6 @@ const fuzz = (
   }
 };
 
-// Selected and calculated Cells of one Table, filtered by where clauses, are
-// the same however the result was arrived at.
 test(
   'selects and wheres match a fresh Queries object',
   async () => {
@@ -1172,9 +1117,6 @@ test(
   timeout,
 );
 
-// Cells of joined Tables are the same however the result was arrived at,
-// whether joined directly or through another Table, and whether or not the
-// Rows that are joined to exist.
 test(
   'joins match a fresh Queries object',
   async () => {
@@ -1207,8 +1149,6 @@ test(
   timeout,
 );
 
-// Groups filtered by having clauses are the same however the result was
-// arrived at.
 test(
   'havings match a fresh Queries object',
   async () => {
@@ -1222,8 +1162,6 @@ test(
   timeout,
 );
 
-// Every kind of clause in combination is the same however the result was
-// arrived at.
 test(
   'combined clauses match a fresh Queries object',
   async () => {
@@ -1244,8 +1182,6 @@ test(
   timeout,
 );
 
-// Listeners to a result are called once for each thing that a transaction
-// changed, and not at all for anything it did not, or if it was rolled back.
 test(
   'listeners are called for exactly what changed',
   async () => {

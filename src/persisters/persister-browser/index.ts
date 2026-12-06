@@ -57,10 +57,6 @@ const createStoragePersister = (
         event.storageArea === storage &&
         (event.key === storageName || isNull(event.key))
       ) {
-        // Deleted in another tab: start again, never save it back. A browser
-        // gives the old value of an item it removes, and no key when it clears
-        // the storage, so this holds even if it has been saved again since.
-        // An event made with neither, for an item still there, is a change.
         void tryCatchIgnore(
           () =>
             isNull(event.newValue) &&

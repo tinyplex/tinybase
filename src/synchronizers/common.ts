@@ -136,13 +136,7 @@ export const isWebSocketPayloadTooLarge = (
 export const WS_SYNCHRONIZER_PROTOCOL = TINYBASE;
 export const SERVER_CLIENT_ID = 'S';
 
-// Synchronizers since v10.1 start their transaction Ids with a character that
-// earlier ones never use, which tells a peer that they understand the newer
-// messages. Earlier peers accept any string as an Id, and disconnect on any
-// message they do not know, so a newer message is only ever sent to a peer
-// that has marked itself this way. A newer server greets each client with a
-// marked, empty ContentDiff - which needs no answer - so that clients can tell
-// that it too is newer.
+// Marks a Synchronizer since v10.1, which understands newer messages.
 const MARK = '~';
 
 export const getTransactionId = (): Id => MARK + getUniqueId(11);
@@ -159,9 +153,6 @@ export const createHelloPayload = (): string =>
 const MULTIPLE_CLIENT_ID = 'M';
 const MULTIPLE_MESSAGE = -1;
 
-// A client's Id comes from a header that the client itself chooses. So one
-// that could be mistaken for the server or for the multiplexing prefix, or
-// that would break the framing of a payload, is never accepted.
 export const isClientIdValid = (clientId: unknown): clientId is Id =>
   isString(clientId) &&
   !isEmpty(clientId) &&
@@ -926,22 +917,6 @@ type Refused<Address extends Id[], Thing> = [
   hlc: string,
 ];
 
-// Used by the servers when they authorize clients: everything a client sends
-// towards the server's MergeableStore passes through here first. The parts the
-// client may write are relayed to the other clients and returned to be merged,
-// without their hashes, so that the Store recomputes its own.
-//
-// A part that the client may not write changes nothing on the server, nor for
-// any other client. If it is newer than what the Store holds, and different,
-// that client alone is sent the Store's own value, stamped just after the
-// refused change, so that it converges back rather than silently drifting.
-//
-// That client then holds a later stamp than the Store does, and would ignore
-// an earlier one. So those stamps are remembered (up to a limit, and only
-// while the server runs), and anything sent to that client later for the same
-// Cell or Value is stamped later still. Otherwise it is put right the next
-// time it synchronizes from scratch. An unknown client - one that has already
-// left - writes nothing.
 export const createServerChangesReceiver = (
   store: MergeableStore,
   getAccess: (clientId: Id) => ClientAccess | undefined,
@@ -963,8 +938,6 @@ export const createServerChangesReceiver = (
   const [, , encodeHlc, decodeHlc] = getHlcFunctions(getUniqueId());
   const laterStampsByClient: IdMap<IdMap<string>> = mapNew();
 
-  // A stamp just after another, whatever any clock says, so that it is never
-  // further ahead of a client's clock than that client's own stamp was.
   const getLaterHlc = (hlc: string): string => {
     const [logicalTime, counter] = decodeHlc(hlc);
     return counter < MAX_HLC_COUNTER
@@ -1049,9 +1022,6 @@ export const createServerChangesReceiver = (
     }
   };
 
-  // Only what is newer than the server's own data changes it, and so only
-  // that is passed on: a client that has been corrected takes whatever it is
-  // given, and so must not be given what the server has not taken itself.
   const getNewer = (
     tables: TablesStamp[0],
     values: ValuesStamp[0],

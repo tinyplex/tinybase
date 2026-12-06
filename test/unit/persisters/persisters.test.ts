@@ -427,8 +427,6 @@ describe.each(
   });
 });
 
-// These touch no database, so they run in the project that also has the
-// mock persistables above, rather than again in the one for servers.
 if (!withServers) {
   test('does not error when custom persister has no content', async () => {
     const ignoredErrors: any[] = [];

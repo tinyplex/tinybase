@@ -171,9 +171,6 @@ export const createWsServer = (<
       }
     : createPersisterForPathOrOptions;
 
-  // When the server authorizes clients, each path's MergeableStore becomes
-  // the only peer its clients synchronize with, so that everything a client
-  // reads and writes passes through it.
   const hub = !!(authorize || canWriteCell || canWriteValue);
 
   type Client = [webSocket: WebSocket, channelId?: Id, access?: ClientAccess];
@@ -229,8 +226,6 @@ export const createWsServer = (<
     tryCatchSync(() => callListenersThenThrow(...args), handleError);
   };
 
-  // A client can still send things once the server has closed its WebSocket,
-  // but none of them are used, even if they are waiting for its path to start.
   const getOpenClient = (
     path: Path | undefined,
     clientId: Id,
@@ -299,9 +294,6 @@ export const createWsServer = (<
     const sendPayloadsToClient = (client: Client, payloads: string[]) =>
       arrayForEach(payloads, (payload) => sendToClient(client, payload));
 
-    // Each client is sent the changes as they need to be stamped for it, which
-    // is as they are (and so serialized just once) unless it has had a write
-    // refused.
     const sendChangesToClients = (
       changes: MergeableChanges,
       requestId: IdOrNull = getTransactionId(),
@@ -733,9 +725,6 @@ export const createWsServer = (<
     );
   };
 
-  // Resolves how a client may use a path, holding its messages (within the
-  // usual limits) until it does, and then either joins it to the path or
-  // refuses it. Without an authorize function, this all happens at once.
   const createClientGate = (
     client: WebSocket,
     clientId: Id,
@@ -751,8 +740,6 @@ export const createWsServer = (<
     let opening: Promise<void> | undefined;
     let closed = false;
 
-    // What is held counts against the limits of the whole WebSocket, however
-    // many of its channels are waiting.
     const release = () => {
       pending = undefined;
       if (pendingCount) {
@@ -793,8 +780,6 @@ export const createWsServer = (<
       const held = pending;
       release();
       if (!closed && held && client.readyState == client.OPEN) {
-        // Two connections must never share an Id on a path, since a client's
-        // access is found by its Id.
         if (
           isUndefined(access) ||
           collHas(mapGet(paths, pathId)?.[Path.Clients], clientId)
@@ -825,9 +810,6 @@ export const createWsServer = (<
         }
       })());
 
-    // A client that leaves while it is being authorized is only finished with
-    // once that has settled, so that it cannot have any number of
-    // authorizations running at once.
     const close = () => {
       closed = true;
       release();
@@ -960,8 +942,6 @@ export const createWsServer = (<
   ): ClientAccess | undefined =>
     getOpenClient(mapGet(paths, pathId), clientId)?.[2];
 
-  // A path's Persister is only offered once it has loaded and started
-  // synchronizing, and no longer once the path has begun to stop.
   const getPersister = (pathId: Id): PathPersister | undefined =>
     ifNotUndefined(mapGet(paths, pathId), (path) =>
       path[Path.ServerClient][ServerClient.State] == State.Ready &&

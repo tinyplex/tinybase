@@ -15,16 +15,9 @@ import {expect, test} from 'vitest';
 import type {Random, Trace} from '../../common/fuzz.ts';
 import {code, expectSame, forEachSeed} from '../../common/fuzz.ts';
 
-// Seeded fuzz tests for the indexes module. Each test applies a random
-// sequence of operations to a Store, and to the Index definitions over it, and
-// checks one property of the Indexes object after every operation.
-
 const RUNS = 40;
 const STEPS = 30;
 
-// Small pools of Ids and Cells, so that Rows often share a Slice, and Slices
-// often empty and fill again. Both Tables use the same Row Ids, so that an
-// Index moved from one to the other finds Rows it thinks it already knows.
 const TABLE_IDS = ['pets', 'strays'];
 const ROW_IDS = ['fido', 'felix', 'rex', 'cujo', 'nemo', 'polly'];
 const INDEX_IDS = ['catalog', 'kennels', 'window'];
@@ -40,8 +33,6 @@ const CELLS: Cells = {
   tags: ['', 'a', 'b', 'ab', 'ba', 'aa'],
 };
 
-// Slice Ids that the listener tests listen to specifically, as well as
-// listening to every Slice with a wildcard.
 const SLICE_IDS = ['', 'dog', 'a', '1', 'f'];
 
 // -- Index definitions
@@ -129,8 +120,6 @@ type Options = {
   readonly cells?: Cells;
   readonly slices?: SlicesPart[];
   readonly sortKeys?: SortKeyPart[];
-  // Whether every definition sorts its Slices and its Rows, or none does. By
-  // default, each definition might sort either, both, or neither.
   readonly sorting?: 'always' | 'never';
   // Whether the Indexes object is sometimes destroyed.
   readonly destroys?: boolean;
@@ -338,8 +327,6 @@ const getOperation = (
           [options.destroys ? 0.3 : 0, () => DESTROY],
         ])();
 
-// An operation that should change nothing in the Tables, and so nothing in
-// the Indexes either.
 const getIdleOperation = (
   random: Random,
   {store, definitions}: World,
@@ -430,8 +417,6 @@ const getAllSlices = (indexes: Indexes): Map<Id, Map<Id, Ids>> =>
     INDEX_IDS.map((indexId) => [indexId, new Map(getSlices(indexes, indexId))]),
   );
 
-// The Slices that an iterator lists, each with its Rows as their iterator
-// lists them.
 const getIterated = (
   forEachSlice: (sliceCallback: Parameters<Indexes['forEachSlice']>[1]) => void,
 ): [sliceId: Id, rows: [rowId: Id, row: Row][]][] => {
@@ -454,8 +439,6 @@ const getIteratedSlices = (indexes: Indexes, indexId: Id): Slices =>
     indexes.forEachSlice(indexId, sliceCallback),
   ).map(([sliceId, rows]) => [sliceId, rows.map(([rowId]) => rowId)]);
 
-// The Slice Id for a Cell: the empty string if it is missing, and otherwise
-// its value as a string.
 const getCellSliceId = (cell: Cell | undefined): Id =>
   cell === undefined ? '' : String(cell);
 
@@ -481,8 +464,6 @@ const getRowSortKey = (
       ? undefined
       : row[value];
 
-// The Slices that a definition should produce, recomputed naively from its
-// Table. The Slices, and the Rows in each, are in the order of the Table.
 const getModelSlices = (store: Store, definition: Definition): Slices => {
   const rowIdsBySliceId = new Map<Id, Ids>();
   Object.entries(store.getTable(definition.tableId)).forEach(([rowId, row]) =>
@@ -502,16 +483,12 @@ const getSets = (slices: Slices): Slices =>
     .map(([sliceId, rowIds]): Slices[0] => [sliceId, [...rowIds].sort()])
     .sort(([sliceId1], [sliceId2]) => (sliceId1 < sliceId2 ? -1 : 1));
 
-// What a sorter says about two things: negative or positive if it puts one
-// of them first, and zero if it ties them, whichever sign it gives to a tie.
 const getOrder =
   <Thing>(sorter: (thing1: Thing, thing2: Thing) => number) =>
   (thing1: Thing, thing2: Thing): number =>
     (sorter(thing1, thing2) < 0 ? -1 : 0) +
     (sorter(thing2, thing1) < 0 ? 1 : 0);
 
-// Sorts things by what an order says of them, and by nothing else: used alone,
-// the sort method of an array puts anything undefined last, whatever the order.
 const getSorted = <Thing>(
   things: Thing[],
   order: (thing1: Thing, thing2: Thing) => number,
@@ -538,9 +515,6 @@ const getSortKeyOrder = (
 ): ((key1: SortKey, key2: SortKey) => number) =>
   getOrder((key1, key2) => value(key1, key2, sliceId));
 
-// Reduces Slices to the part of them that a definition determines: the Slice
-// Ids, in order only if the definition sorts them; and for each Slice, the Row
-// Ids, in no order, and the sort keys of those Rows, in order.
 const getDetermined = (
   store: Store,
   definition: Definition,
@@ -563,8 +537,6 @@ const createFreshIndexes = ({store, definitions}: World): Indexes => {
   return indexes;
 };
 
-// Checks that the Ids that stayed through an operation have kept their order,
-// and that the Ids it added come after them all.
 const expectInsertionOrder = (
   before: Ids,
   after: Ids,
@@ -658,8 +630,6 @@ test('groups the Rows of a Table into Slices', async () => {
   });
 });
 
-// Slice Ids, and the Row Ids in each Slice, are in the order that the sorters
-// of the definition put them in.
 test('keeps sorted Slices and Rows in order', async () => {
   const options: Options = {
     sorting: 'always',
@@ -696,8 +666,6 @@ test('keeps sorted Slices and Rows in order', async () => {
   });
 });
 
-// Without sorters, a new Index lists its Slices and Rows in the order of the
-// Table. From then on, those that stay keep their order, and new ones go last.
 test('keeps unsorted Slices and Rows in insertion order', async () => {
   const options: Options = {sorting: 'never'};
   await forEachSeed(RUNS, (random, trace) => {
@@ -748,8 +716,6 @@ test('keeps unsorted Slices and Rows in insertion order', async () => {
   });
 });
 
-// A SliceIdsListener is called once by each operation that changes the Slice
-// Ids of its Index, with those already changed, and by no other operation.
 test('calls SliceIdsListeners when Slice Ids change', async () => {
   const options: Options = {};
   await forEachSeed(RUNS, (random, trace) => {
@@ -784,8 +750,6 @@ test('calls SliceIdsListeners when Slice Ids change', async () => {
   });
 });
 
-// A SliceRowIdsListener is called once by each operation that changes the Row
-// Ids of its Slice, with those already changed, and by no other operation.
 test('calls SliceRowIdsListeners when Row Ids change', async () => {
   const options: Options = {};
   await forEachSeed(RUNS, (random, trace) => {
@@ -852,8 +816,6 @@ test('calls SliceRowIdsListeners when Row Ids change', async () => {
   });
 });
 
-// An IndexIdsListener, a HasIndexListener, and a HasSliceListener is each
-// called once by each operation that adds or removes what it listens for.
 test('calls listeners when Indexes and Slices come and go', async () => {
   const options: Options = {};
   await forEachSeed(RUNS, (random, trace) => {
@@ -942,8 +904,6 @@ test('calls listeners when Indexes and Slices come and go', async () => {
   });
 });
 
-// The getters and the iterators of an Indexes object describe the same
-// Indexes, Slices, and Rows as each other.
 test('reads the same from getters and iterators', async () => {
   const options: Options = {destroys: true};
   await forEachSeed(RUNS, (random, trace) => {
@@ -1037,9 +997,6 @@ test('reads the same from getters and iterators', async () => {
   });
 });
 
-// An operation that leaves the Tables as they were leaves the Indexes as they
-// were too, and calls no listener: whether it is a transaction that is rolled
-// back, one that undoes its own changes, or a setter given what is there.
 test('does nothing when nothing changes', async () => {
   const options: Options = {};
   await forEachSeed(RUNS, (random, trace) => {
@@ -1084,8 +1041,6 @@ test('does nothing when nothing changes', async () => {
   });
 });
 
-// The Rows of a large Slice stay sorted by a Cell, however the sorter treats
-// Rows that tie, as Rows join, leave, and change.
 test('sorts large Slices by a Cell', async () => {
   const species = ['dog', 'cat'];
   const rowIds = Array.from({length: 160}, (_, pet) => `pet${pet}`);
@@ -1148,8 +1103,6 @@ test('sorts large Slices by a Cell', async () => {
   });
 });
 
-// Rows whose object or array Cells are equal share a Slice, and an Index of
-// them, or one sorted by them, agrees with one that is newly created.
 test('groups and sorts Rows by object and array Cells', async () => {
   const sliceByTag = SLICES[7];
   const options: Options = {

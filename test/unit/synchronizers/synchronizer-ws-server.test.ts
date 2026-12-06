@@ -79,8 +79,6 @@ const getFragmentGroup = (
   );
 };
 
-// A server greets each client with an empty ContentDiff that marks it as
-// understanding the newer protocol messages.
 const isHello = (payload: any) =>
   /^S\n\["~[^"]{11}",3,\[\[\{\}\],\[\{\}\],1\]\]$/.test(payload.toString());
 

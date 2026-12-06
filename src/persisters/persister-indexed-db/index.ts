@@ -107,9 +107,6 @@ export const createIndexedDbPersister = ((
           : tryCatch(
               async () => {
                 request.result.onversionchange = () => request.result.close();
-                // A load opens the database without a version, which never
-                // creates the object stores; only a save does. So until one
-                // has, there is nothing to load, rather than an error.
                 if (
                   !create &&
                   !arrayEvery(objectStoreNames, (objectStoreName) =>

@@ -16,23 +16,6 @@ import {test} from 'vitest';
 import type {Random, Trace} from '../../common/fuzz.ts';
 import {code, expectSame, forEachSeed} from '../../common/fuzz.ts';
 
-// Seeded fuzz tests for the Checkpoints module. Each applies a long random
-// sequence of changes to a Store, interleaved with calls to its Checkpoints
-// object, and checks what happens against a small model of the documented
-// behaviour, which is this:
-//
-// - A checkpoint is the content of the Store at the moment it was added.
-// - The checkpoints are a timeline: those to go backward to, then the current
-//   one, then those to go forward to. Moving along it sets the content of the
-//   Store to that of the checkpoint arrived at, and changes nothing else.
-// - When the Store comes to differ from the current checkpoint, that becomes
-//   the last one to go backward to, those to go forward to are forgotten, and
-//   there is no current checkpoint until one is added, or until the Store is
-//   returned to that content.
-// - Going backward with such changes pending first adds a checkpoint of them.
-// - No more checkpoints to go backward to are kept than the size, the oldest
-//   being forgotten when the Store changes or the size is set.
-
 const OPERATIONS = 50;
 
 const CELL_IDS: {[tableId: Id]: Ids} = {
@@ -85,9 +68,6 @@ const isSame = (thing1: unknown, thing2: unknown): boolean => {
   );
 };
 
-// Checks that two things are deeply equal. This is expectSame, which it leaves
-// to say so when they are not, but it is far quicker for large things that
-// are, as these nearly always will be.
 const expectAlike = (
   actual: unknown,
   expected: unknown,
@@ -286,8 +266,6 @@ const createModel = (content: Content): Model => {
   return model;
 };
 
-// What each method of a Checkpoints object is documented to do. Each returns
-// what the method should, if that is not the Checkpoints object itself.
 const CALLS: {[method: string]: (model: Model, ...args: any[]) => unknown} = {
   addCheckpoint: modelAddCheckpoint,
   setCheckpoint: modelSetCheckpoint,
@@ -365,8 +343,6 @@ const getRandomStep = (random: Random): Step => {
 
 // -- A Store and its Checkpoints, and the model of them both
 
-// One or more steps, and how they are made: one alone, or else together in a
-// transaction that commits, or that is rolled back, or that throws.
 type Change = {steps: Step[]; how: 'alone' | 'commit' | 'rollback' | 'throw'};
 
 type Limits = {
@@ -476,8 +452,6 @@ const createWorld = (random: Random, trace: Trace, limits: Limits = {}) => {
     verify();
   };
 
-  // Calls a method of the Checkpoints object. One that moves around might be
-  // called inside a transaction, which should make no difference.
   const call = (method: string, ...args: unknown[]): void => {
     const statement = `checkpoints.${method}(${args.map(code)});`;
     let returned: unknown;
@@ -574,8 +548,6 @@ const createWorld = (random: Random, trace: Trace, limits: Limits = {}) => {
       [limits.keepsHistory ? 0 : 1.5, () => ['setSize', getRandomSize()]],
     ])();
 
-  // Does something at random, returning the name of the Checkpoints method it
-  // called, if it was one.
   const operate = (): string | undefined =>
     random.weighted<() => string | undefined>([
       [20, () => void change(getRandomChange())],
@@ -597,8 +569,6 @@ const createWorld = (random: Random, trace: Trace, limits: Limits = {}) => {
 
 // -- The properties
 
-// The content of the Store, and the Ids and labels of its checkpoints, are
-// always those of the model of the documented behaviour.
 test('matches a model of the documented behaviour', async () => {
   await forEachSeed(100, (random, trace) => {
     const world = createWorld(random, trace);
@@ -608,8 +578,6 @@ test('matches a model of the documented behaviour', async () => {
   });
 });
 
-// A CheckpointIdsListener is called once by anything that changes the
-// checkpoint Ids, or that clears them, and by nothing else.
 test('calls a CheckpointIdsListener when the Ids change', async () => {
   await forEachSeed(100, (random, trace) => {
     const world = createWorld(random, trace);
@@ -635,9 +603,6 @@ test('calls a CheckpointIdsListener when the Ids change', async () => {
   });
 });
 
-// A CheckpointListener is called whenever the label of its checkpoint (or of
-// any checkpoint, if it has none) changes, as it does when the checkpoint
-// comes into existence or goes out of it, and it is not called otherwise.
 test('calls a CheckpointListener when a label changes', async () => {
   await forEachSeed(100, (random, trace) => {
     const world = createWorld(random, trace);
@@ -690,8 +655,6 @@ test('calls a CheckpointListener when a label changes', async () => {
   });
 });
 
-// Listeners are called until they are removed and never afterwards, however
-// many there are, and the listener statistics count them.
 test('calls just the listeners that are registered', async () => {
   await forEachSeed(100, (random, trace) => {
     const world = createWorld(random, trace);
@@ -699,8 +662,6 @@ test('calls just the listeners that are registered', async () => {
     type Listener = {
       // Its Id, for as long as it is registered.
       listenerId?: Id;
-      // The checkpoint it listens to, null for them all, or undefined if it
-      // listens to the checkpoint Ids instead.
       checkpointId: IdOrNull | undefined;
       // The checkpoints it has been called for.
       calls: (Id | undefined)[];
@@ -724,8 +685,6 @@ test('calls just the listeners that are registered', async () => {
             );
       listeners.push(listener);
     };
-    // The first two listeners stay registered, for the others to be compared
-    // with: one to the checkpoint Ids, and one to every checkpoint.
     addListener(undefined);
     addListener(null);
     for (let operation = 0; operation < OPERATIONS; operation++) {
@@ -794,8 +753,6 @@ test('calls just the listeners that are registered', async () => {
   });
 });
 
-// Going backward any number of times, and then forward as many, restores the
-// content that the Store had at every step along the way.
 test('restores the same content going backward then forward', async () => {
   await forEachSeed(100, (random, trace) => {
     const world = createWorld(random, trace);
@@ -836,9 +793,6 @@ test('restores the same content going backward then forward', async () => {
   });
 });
 
-// While no checkpoint has been forgotten, undoing everything restores the
-// content the Store had when its Checkpoints object was created, and going
-// back to where it was restores the content it had then.
 test('restores the initial content when everything is undone', async () => {
   await forEachSeed(100, (random, trace) => {
     const world = createWorld(random, trace, {keepsHistory: true});
@@ -874,9 +828,6 @@ test('restores the initial content when everything is undone', async () => {
   });
 });
 
-// Going to a checkpoint is not itself a change to the Store: wherever it
-// goes, that checkpoint is then the current one, there is nothing to add a
-// checkpoint for, and every other checkpoint is still there.
 test('does not record going to a checkpoint as a change', async () => {
   await forEachSeed(100, (random, trace) => {
     const world = createWorld(random, trace);

@@ -338,10 +338,6 @@ const transformSolidJsx = (source: string, loader: 'jsx' | 'tsx'): string =>
     {presets: [['solid', {delegateEvents: false}]]},
   )?.code ?? '';
 
-// The examples spell out a plain local database, which is what a reader should
-// see, so they say nothing about credentials. Point them at whatever this run
-// is configured against, which for SQL Server means adding the login that
-// PostgreSQL does not need. Bun has no inject and runs none of these.
 const replaceDatabaseUrls = (source: string): string =>
   POSTGRES_URL == undefined
     ? source
@@ -653,11 +649,6 @@ export const mount = (component, options = {}) => {
 const SERVER_BLOCK = /```[tj]sx?[^\n]* server\n/;
 
 const prepareTestResultsFromBlock = (block: string, prefix: string): void => {
-  // Examples marked 'server' connect to a local PostgreSQL or SQL Server, and
-  // belong to the '-servers' project. The blocks in one example share a scope,
-  // so a whole example goes one way or the other, never a single block. Bun
-  // matches only its own ' bun' blocks, so a server block never runs there and
-  // its example does not need leaving out.
   if (!isBun && SERVER_BLOCK.test(block) != withServers) {
     return;
   }

@@ -217,8 +217,6 @@ export const getDefinableFunctions = <Thing, RowValue>(
       store.addTableListener(tableId, () => processTable()),
     );
 
-    // Defined during a transaction, this has seen changes that the transaction
-    // may then undo without telling its listeners, so it looks again after.
     const listenerIds = mapGet(storeListenerIds, id);
     (store as StoreWithCallAfterTransaction)._[11](() =>
       mapGet(storeListenerIds, id) === listenerIds ? processAll() : 0,

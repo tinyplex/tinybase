@@ -241,8 +241,6 @@ const copyPackageFiles = async (forProd = false) => {
   await promises.copyFile('site/guides/19_agents.md', 'agents.md');
   await promises.copyFile('agents.md', join(DIST_DIR, 'agents.md'));
 
-  // The plugin manifest tracks the package version, so that Claude Code can
-  // detect updates to the skills that the plugin exposes.
   const pluginJsonFile = join('.claude-plugin', 'plugin.json');
   const pluginJson = JSON.parse(await promises.readFile(pluginJsonFile, UTF8));
   pluginJson.version = json.version;
@@ -255,8 +253,6 @@ const copyPackageFiles = async (forProd = false) => {
   cpSync('skills', join(DIST_DIR, 'skills'), {recursive: true});
 };
 
-// The promise is memoized rather than the Map, since callers run concurrently
-// and would otherwise be handed the Map before it has been filled.
 let labelBlocksPromise;
 const getLabelBlocks = () =>
   (labelBlocksPromise ??= (async () => {
@@ -887,9 +883,6 @@ export const testUnitFast = async () => {
   await test(['test/unit/core'], true);
 };
 
-// The same suite as testUnit, minus the two projects that need a local
-// PostgreSQL or SQL Server. Coverage is off, since leaving those out puts it
-// short of the 100% that testUnit reports.
 export const testUnitNoServers = async () => {
   await test(['test/unit'], false, ['!*-servers']);
 };

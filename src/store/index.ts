@@ -2237,8 +2237,6 @@ export const createStore: typeof createStoreDecl = (): Store => {
     return store;
   };
 
-  // Calls back once the transaction under way, if any, has finished, however
-  // it finishes, and returns whether there is one.
   const callAfterTransaction = (callback: () => void): boolean =>
     transactions ? !!arrayPush(afterTransactionCallbacks, callback) : false;
 

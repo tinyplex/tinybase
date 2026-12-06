@@ -9,24 +9,6 @@ import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import type {Random, Trace} from '../common/fuzz.ts';
 import {check, code, expectSame, forEachSeed} from '../common/fuzz.ts';
 
-// Seeded fuzz tests of a WsServer that authorizes its clients, and so is the
-// hub that they all synchronize with. Staff may write anything, but customers
-// may only write orders, and no Values at all. The clients make random changes
-// over a simulated network that delays messages, delivers those of different
-// connections in any order, and drops those of a connection that closes. A
-// client's WebSocket reconnects in place, as a ReconnectingWebSocket does, and
-// the client then loads and saves, as the guides tell it to.
-//
-// Once every client is online and the network is quiet, every client must have
-// the server's content, and the server's content must be what a MergeableStore
-// gets by merging every change that a client was allowed to make. A staff
-// client, which is never refused, must also have the server's stamps. And the
-// changes that the server reported, which are all that its Persister is given
-// to save, must make up everything that it has.
-//
-//   FUZZ_RUNS=500 npx vitest run --project unit-synchronizers \
-//     test/unit/synchronizers/hub.fuzz.test.ts
-
 const RUNS = 20;
 const STEPS = 60;
 // A longer hunt needs longer than a test is otherwise allowed.
@@ -39,8 +21,6 @@ const QUIET_MS = REQUEST_TIMEOUT_SECONDS * 2000 + 100;
 const MAX_TICKS_TO_SETTLE = 2000;
 const START_TIME = Date.UTC(2026, 0, 1);
 
-// The clocks of the clients and the server disagree, but by less than the
-// five minutes beyond which a MergeableStore refuses what another has stamped.
 const SERVER_CLOCK_OFFSET = 30000;
 const CLIENTS: readonly (readonly [Id, 'staff' | 'customer', number])[] = [
   ['alice', 'staff', 0],
@@ -69,8 +49,6 @@ type Client = {
   connection?: number;
 };
 
-// The side of a WebSocket that a client holds. Like a ReconnectingWebSocket,
-// it is one object across every connection that it makes.
 const createClientSocket = (send: (payload: string) => void) => {
   const listeners: {[event: string]: ((event: any) => void)[]} = {};
   const socket = {
@@ -208,8 +186,6 @@ const fuzz = async (random: Random, trace: Trace): Promise<void> => {
     return client;
   });
 
-  // Opens a new connection to the server, with a new WebSocket key, as a
-  // reconnecting WebSocket does each time.
   const connect = (client: Client): void => {
     const connection = nextConnection++;
     const serverSocket = Object.assign(new EventEmitter(), {
@@ -253,9 +229,6 @@ const fuzz = async (random: Random, trace: Trace): Promise<void> => {
     }
   };
 
-  // Delivers some of the packets that are waiting. Those of one connection,
-  // in one direction, arrive in the order they were sent, but connections are
-  // served in any.
   const deliver = async (count: number): Promise<void> => {
     for (let delivered = 0; delivered < count && packets.length > 0;) {
       const [connection, toServer] = random.pick(packets);
@@ -275,8 +248,6 @@ const fuzz = async (random: Random, trace: Trace): Promise<void> => {
     }
   };
 
-  // Lets time pass on a network that works, which delivers what is sent
-  // within a tick.
   const pass = async (ms: number): Promise<void> => {
     for (let passed = 0; passed < ms; passed += TICK) {
       await deliver(MAX_PACKETS_IN_ROUND);
@@ -285,8 +256,6 @@ const fuzz = async (random: Random, trace: Trace): Promise<void> => {
     await deliver(MAX_PACKETS_IN_ROUND);
   };
 
-  // Lets time pass until nothing has been sent for long enough that every
-  // request has been answered or has timed out.
   const settle = async (): Promise<void> => {
     for (let quiet = 0, ticks = 0; quiet < QUIET_MS; ticks++) {
       if (ticks == MAX_TICKS_TO_SETTLE) {
@@ -298,8 +267,6 @@ const fuzz = async (random: Random, trace: Trace): Promise<void> => {
     }
   };
 
-  // Waits for something that might itself be waiting for the network, or for
-  // a request to time out. Time only passes here when it is made to.
   const complete = async (promise: Promise<unknown>): Promise<void> => {
     let completed = false;
     void promise.finally(() => (completed = true));
@@ -426,8 +393,6 @@ const fuzz = async (random: Random, trace: Trace): Promise<void> => {
     'content of the server and of every permitted change merged',
   );
 
-  // The only things to go wrong are requests that are never answered, and
-  // connections that close.
   check(() =>
     expect(
       [...clientErrors, ...serverErrors].filter(

@@ -83,8 +83,6 @@ export const createCheckpoints = getCreateFunction(
       () => checkpoints,
     );
     const deltas: IdMap<[CellsDelta, ValuesDelta]> = mapNew();
-    // What going backward or forward has set, during a transaction that has
-    // yet to tell the Store's listeners about it.
     const visitedCells: IdMap3<[CellOrUndefined]> = mapNew();
     const visitedValues: IdMap<[ValueOrUndefined]> = mapNew();
     const labels: IdMap<string> = mapNew();
@@ -217,9 +215,6 @@ export const createCheckpoints = getCreateFunction(
       }
     };
 
-    // The Store's changes in a transaction are heard one at a time, and may
-    // move the checkpoint Ids and then put them back, so their listeners are
-    // only told once the transaction has finished, and only if they moved.
     const storeChanging = (): void => {
       if (isUndefined(idsBeforeStoreChanges)) {
         idsBeforeStoreChanges = getCheckpointIds();

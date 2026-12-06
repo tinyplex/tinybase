@@ -393,8 +393,6 @@ export const createMergeableStore = ((
         const [, oldThingHlc, oldThingHash] = thingStampMap;
 
         if (!oldThingHlc || thingHlc > oldThingHlc) {
-          // An object or array is kept, and hashed, as it is in the Store,
-          // whether or not it was already encoded when it arrived.
           const encodedThing = tryReturn(
             () => encodeIfJson(thing as Cell),
             thing,
@@ -409,9 +407,6 @@ export const createMergeableStore = ((
           );
           thingStampMap[0] = encodedThing;
           objSet(thingsChanges, thingId, thing);
-          // A newer stamp must be saved and sent on, even when the Store sees
-          // no change: for the same thing, or the deletion of one never there.
-          // But things without one, like defaults, would be so endlessly.
           if (thingHlc > oldThingHlc) {
             touchThing(thingId);
           }
@@ -771,9 +766,6 @@ export const createMergeableStore = ((
     return stampNew(values, valuesHlc);
   };
 
-  // Content and changes from elsewhere may not be far ahead of this clock. But
-  // those that a Persister kept were taken by a MergeableStore once already,
-  // and are trusted: to refuse them is to lose them when it next saves.
   const getMaxLogicalTime = (trusted?: boolean): number =>
     trusted ? infinity : getNow() + maxClockSkewSeconds * 1000;
 
@@ -790,8 +782,6 @@ export const createMergeableStore = ((
       encoded ? 1 : 0,
     );
 
-  // Changes from elsewhere that are stamped too far ahead of this clock are
-  // left out, so that the rest of what they were sent with can be applied.
   const getChangesInTime = (
     mergeableChanges: MergeableChanges | MergeableContent,
   ): MergeableChanges => {

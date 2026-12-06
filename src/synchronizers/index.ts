@@ -106,9 +106,6 @@ type Pull = [hashes: ContentHashes, changes: Promise<MergeableChanges>];
 
 const getBucket = (rowId: Id): number => getHash(rowId) % BUCKET_COUNT;
 
-// Groups a Table's Rows into buckets by their Id, and combines the hashes of
-// the Rows in each, so that two peers can find which Rows differ without
-// exchanging a hash for every one of them.
 const getBucketHashes = (rowHashes: IdObj<number>): number[] => {
   const bucketHashes = arrayNew(BUCKET_COUNT, () => 0);
   objForEach(rowHashes, (rowHash, rowId) => {
@@ -266,8 +263,6 @@ export const createCustomSynchronizer = (
             transactionId,
           );
       }
-      // Pulling the same hashes from the same peer again would only fetch the
-      // same changes, so a pull already under way is shared instead.
       const pull = mapGet(pulling, otherClientId as Id);
       if (pull && arrayIsEqual(pull[0], otherContentHashes)) {
         return await pull[1];
@@ -399,8 +394,6 @@ export const createCustomSynchronizer = (
     ]);
   };
 
-  // Returns the hashes of this Store's Rows in each bucket whose hash differs
-  // from the other peer's.
   const getMergeableBucketDiff = (otherBucketHashes: BucketHashes) => {
     const differentRowHashes: RowHashes = objNew();
     objForEach(
@@ -424,9 +417,6 @@ export const createCustomSynchronizer = (
 
   const getPersisted = async (): Promise<MergeableContent | undefined> => {
     if (isServer) {
-      // A server's Store does not wait to hear from its clients before it
-      // starts, since a client could take a whole request timeout to answer,
-      // and until then the server would not merge what the others send it.
       getChangesFromOtherStore()
         .then((changes) =>
           changes ? persisterListener?.(undefined, changes) : 0,
@@ -522,8 +512,6 @@ export const createCustomSynchronizer = (
         message != MessageValues.Response &&
         isMarked(transactionOrRequestId)
       ) {
-        // A peer that is forgotten here marks itself again with its next
-        // message, so the set can simply be emptied if it ever grows large.
         if (collSize(markedClientIds) >= MAX_MARKED_CLIENT_IDS) {
           collClear(markedClientIds);
         }
@@ -552,9 +540,6 @@ export const createCustomSynchronizer = (
         )
           .then((changes: any) => {
             persisterListener?.(undefined, changes);
-            // A peer that sends its hashes takes nothing from those that have
-            // what it lacks, unless it is told: so it is told, once, but not
-            // in reply to a peer telling it the same.
             if (
               changes &&
               !arrayHas(savedTransactionIds, transactionOrRequestId) &&

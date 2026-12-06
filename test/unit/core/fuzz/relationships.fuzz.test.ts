@@ -15,12 +15,6 @@ import {createRelationships, createStore} from 'tinybase';
 import type {Random, Trace} from '../../common/fuzz.ts';
 import {code, expectSame, forEachSeed} from '../../common/fuzz.ts';
 
-// Seeded fuzz tests for the relationships module. Each one builds a Store and
-// its Relationships object, applies a random sequence of operations to them -
-// writing and deleting data on both sides of every Relationship, defining,
-// redefining and removing Relationships, and adding and removing listeners -
-// and checks one property after every operation.
-
 const TABLE_IDS = ['pets', 'species', 'owners'];
 const ROW_IDS = ['fido', 'felix', 'cujo', 'dog', 'cat', '1', 'true', ''];
 const CELL_IDS = ['species', 'next', 'owner'];
@@ -60,9 +54,6 @@ type Links = {
 type Model = Getters & {links: Map<Id, Links>};
 type World = ReturnType<typeof createWorld>;
 
-// Functions that derive a remote Row Id from a local Row and nothing else:
-// from two of its Cells, from a composite of them, and from its own Id, both
-// to link each Row to itself and to link three of the Rows into a ring.
 const CUSTOM_GETTERS: GetRemoteRowId[] = [
   (getCell) => getCell('next') ?? getCell('species'),
   (getCell) => `${getCell('species')}_${getCell('owner')}`,
@@ -77,8 +68,6 @@ const args = (...values: unknown[]): string =>
     .map((value) => (typeof value == 'function' ? `${value}` : code(value)))
     .join(', ');
 
-// A Cell to use as a remote Row Id: usually the Id of a Row that might exist,
-// but sometimes one that never does, or a value that is not a string.
 const pickCell = (random: Random): Cell =>
   random.weighted<Cell>([
     [12, random.pick(ROW_IDS)],
@@ -97,8 +86,6 @@ const pickRow = (random: Random): Row =>
     ]),
   );
 
-// A Table of a few Rows. Sometimes their `next` Cells link them into a single
-// chain, which either ends, or goes back to one of the Rows to make a cycle.
 const pickTable = (random: Random): Table => {
   const rowIds = random.shuffle(ROW_IDS).slice(0, random.int(6));
   const chain = random.bool(0.4);
@@ -117,9 +104,6 @@ const pickTable = (random: Random): Table => {
   );
 };
 
-// What the Relationships should contain, recomputed naively from the Store:
-// the remote Row Id of each local Row, the local Row Ids of each remote Row
-// Id, and the linked list made by following one Row to the next.
 const getModel = (store: Store, definitions: Definitions): Model => {
   const links = new Map<Id, Links>();
   definitions.forEach(([localTableId, remoteTableId, getRemoteRowId], id) => {
@@ -167,9 +151,6 @@ const getModel = (store: Store, definitions: Definitions): Model => {
   };
 };
 
-// Checks that two things are the same. They nearly always are, and comparing
-// them as JSON finds that out far sooner than expectSame does, which is then
-// only needed to describe a difference.
 const expectEqual = (
   actual: unknown,
   expected: unknown,
@@ -180,8 +161,6 @@ const expectEqual = (
   }
 };
 
-// What one of the getters returns, for every Relationship and Row Id. The
-// order of local Row Ids is not documented, so those are compared sorted.
 const getResults = (
   getters: Getters,
   getter: Getter,
@@ -215,8 +194,6 @@ const expectResults = (
     ),
   );
 
-// The Relationship Id and Row Id of each result that differs between two
-// models, which is what the listeners for those results should be told about.
 const getChanges = (
   before: Model,
   after: Model,
@@ -235,9 +212,6 @@ const getChanges = (
       .map((rowId): Call => [relationshipId, rowId]);
   });
 
-// A Store and its Relationships object, with a record of the definitions and
-// the listeners they have been given, and the operations to apply to them.
-// The salt keeps tests from repeating each other's sequences for a seed.
 const createWorld = (
   random: Random,
   trace: Trace,
@@ -259,8 +233,6 @@ const createWorld = (
   trace('const relationships = createRelationships(store);');
   trace('const listener = () => {};');
 
-  // Also notes every Row Id that has ever been in a Table or been linked to,
-  // since those are the ones worth asking about from then on.
   const getWorldModel = (): Model => {
     const model = getModel(store, definitions);
     store
@@ -321,8 +293,6 @@ const createWorld = (
   const transact = (rollback = random.bool(0.3)): Op =>
     transaction(Array.from({length: 1 + random.int(4)}, write), rollback);
 
-  // Half of the time, redefining a Relationship changes only one of its
-  // local Table, its remote Table, and how it gets its remote Row Ids.
   const define = (): Op => {
     const relationshipId = random.pick(RELATIONSHIP_IDS);
     const localTableId = random.pick(TABLE_IDS);
@@ -404,8 +374,6 @@ const createWorld = (
     ];
   };
 
-  // Forgets the calls that listeners had during the previous operation, so
-  // that what they hold afterwards is those they had during this one.
   const run = ([statement, action]: Op): void => {
     trace(statement);
     listenings.forEach(({calls}) => (calls.length = 0));
@@ -451,11 +419,6 @@ const createWorld = (
   return world;
 };
 
-// Checks the calls that every listener of one kind had during the last
-// operation, given the results of that kind which the operation changed. No
-// listener of any kind is called twice for the same thing, nor once removed.
-// Destroying the Relationships object calls no listener at all, though it
-// removes every Relationship.
 const expectCalls = (world: World, kind: Kind, changes: Call[]): void => {
   changes = world.destroyed ? [] : changes;
   world.listenings.forEach(({name, relationshipId, rowId, calls, ...rest}) => {
@@ -481,8 +444,6 @@ const expectCalls = (world: World, kind: Kind, changes: Call[]): void => {
   );
 };
 
-// getRemoteRowId is what the local Row has in the Cell, or gets from the
-// custom function, that the Relationship was last defined with.
 test('getRemoteRowId', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 1, 0.2);
@@ -496,8 +457,6 @@ test('getRemoteRowId', async () => {
   });
 });
 
-// getLocalRowIds is every local Row that has that remote Row Id, whether or
-// not there is such a Row in the remote Table.
 test('getLocalRowIds', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 2, 0.2);
@@ -511,9 +470,6 @@ test('getLocalRowIds', async () => {
   });
 });
 
-// getLinkedRowIds follows a Table's Relationship to itself from Row to Row,
-// stopping where the chain ends or comes back to a Row already in it, even
-// while listeners are keeping linked lists cached.
 test('getLinkedRowIds', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 3, 0.9);
@@ -530,8 +486,6 @@ test('getLinkedRowIds', async () => {
   });
 });
 
-// However a Relationships object got to where it is, it agrees with one that
-// has just been created for the same data and the same definitions.
 test('fresh Relationships', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 4, 0.5);
@@ -549,8 +503,6 @@ test('fresh Relationships', async () => {
   });
 });
 
-// A transaction that is rolled back changes no result at all, not even the
-// order of local Row Ids, and calls no listener.
 test('rolled back transactions', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 5);
@@ -573,8 +525,6 @@ test('rolled back transactions', async () => {
   });
 });
 
-// Each RemoteRowIdListener is called once for every local Row whose remote
-// Row Id an operation has changed, and for no other.
 test('RemoteRowIdListener', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 6);
@@ -594,8 +544,6 @@ test('RemoteRowIdListener', async () => {
   });
 });
 
-// Each LocalRowIdsListener is called once for every remote Row Id whose set
-// of local Row Ids an operation has changed, and for no other.
 test('LocalRowIdsListener', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 7);
@@ -615,8 +563,6 @@ test('LocalRowIdsListener', async () => {
   });
 });
 
-// Each LinkedRowIdsListener is called once whenever an operation has changed
-// the linked list that starts at its Row, and not otherwise.
 test('LinkedRowIdsListener', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 8, 0.9);
@@ -641,8 +587,6 @@ test('LinkedRowIdsListener', async () => {
   });
 });
 
-// When a listener is called, the Relationship that it is told about already
-// has its new results, whichever of the getters is used to ask for them.
 test('results within listeners', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 9, 0.6);
@@ -663,9 +607,6 @@ test('results within listeners', async () => {
   });
 });
 
-// The Relationships object reports the definitions it was last given, and
-// calls a RelationshipIdsListener whenever one is added or removed, and only
-// then. It also counts its listeners.
 test('definitions', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 10);
@@ -743,8 +684,6 @@ test('definitions', async () => {
   });
 });
 
-// Relationships can be defined and removed within a transaction, even one
-// that is then rolled back, and still end up agreeing with the Store.
 test('definitions within transactions', async () => {
   await forEachSeed(25, (random, trace) => {
     const world = createWorld(random, trace, 11);

@@ -11,12 +11,6 @@ import {getTimeFunctions} from '../common/mergeable.ts';
 import {pause} from '../common/other.ts';
 import {createTestWebSocketServer} from '../common/websocket.ts';
 
-// These tests count the messages and bytes that cross the WebSocket server in
-// common synchronization scenarios, and hold each scenario to a budget. The
-// budgets are set a little above what was last measured, since the order in
-// which two peers pull from each other can vary slightly from run to run. When
-// the protocol gets cheaper, lower them; they are the record of its cost.
-
 type Traffic = {[direction: string]: {[message: string]: number}};
 
 const BUDGETS: {[scenario: string]: [messages: number, bytes: number]} = {
@@ -102,8 +96,6 @@ const recordPayload = (
   counts.bytes = (counts.bytes ?? 0) + Buffer.byteLength(payload);
 };
 
-// A relay server lets clients answer each other; a hub server - one that
-// authorizes its clients - makes its own MergeableStore their only peer.
 const MODES = ['relay', 'hub'] as const;
 type Mode = (typeof MODES)[number];
 
@@ -127,9 +119,6 @@ const createRoom = async (mode: Mode, serverRows: number) => {
 
   const serverStore = createMergeableStore('server', getNow);
   serverStore.setTable('pets', getRows(serverRows));
-  // The pause stands in for loading the path's data, and makes sure that a
-  // joining client has started synchronizing before the server's store asks
-  // it for its content hashes, which it otherwise races.
   const createPersisterForPath = async () => {
     await pause(100);
     return createMemoryPersister(serverStore);

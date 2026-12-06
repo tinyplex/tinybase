@@ -6,28 +6,6 @@ import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import type {Random, Trace} from '../common/fuzz.ts';
 import {check, code, expectSame, forEachSeed} from '../common/fuzz.ts';
 
-// Seeded fuzz tests of synchronization between peers in a mesh, as they are
-// over a BroadcastChannel, or a WsServer that does not authorize its clients.
-// Each one has several peers make random changes to their own MergeableStores,
-// over a simulated network that delivers messages within a tick of being sent,
-// but those of different connections in any order, and that drops those of a
-// peer that goes offline. A peer that comes back online does as the guides
-// tell it to: it loads, and then it saves.
-//
-// Once every peer is online and the network is quiet, every peer must have the
-// same content, with the same stamps and hashes. That content must also be what
-// a MergeableStore gets by being given every change that any peer ever made,
-// in an order that has nothing to do with the order in which they were made.
-// And the changes that each peer reported, which are all that a Persister of
-// its own would be given to save, must make up everything that it has.
-//
-// A peer that loads takes what it lacks from whichever peer answers first,
-// which may itself be behind. That is enough because a peer that saves is told
-// in turn of what the others have that it lacks.
-//
-//   FUZZ_RUNS=500 npx vitest run --project unit-synchronizers \
-//     test/unit/synchronizers/convergence.fuzz.test.ts
-
 const RUNS = 25;
 // A longer hunt needs longer than a test is otherwise allowed.
 const TIMEOUT = 20000 + Number(process.env.FUZZ_RUNS ?? 0) * 1000;
@@ -40,8 +18,6 @@ const QUIET_MS = REQUEST_TIMEOUT_SECONDS * 2000 + 100;
 const MAX_TICKS_TO_SETTLE = 2000;
 const START_TIME = Date.UTC(2026, 0, 1);
 
-// The clocks of the peers disagree, but by less than the five minutes beyond
-// which a MergeableStore refuses what another has stamped.
 const PEERS: readonly (readonly [peerId: Id, clockOffset: number])[] = [
   ['alice', 0],
   ['bob', 60000],
@@ -145,8 +121,6 @@ const fuzz = async (
     return {peerId, store, replica, synchronizer};
   });
 
-  // Delivers some of the packets that are waiting. Those of one connection
-  // arrive in the order they were sent, but connections are served in any.
   const deliver = async (count: number): Promise<void> => {
     for (let delivered = 0; delivered < count && packets.length > 0;) {
       const [fromPeerId, toPeerId] = random.pick(packets);
@@ -174,8 +148,6 @@ const fuzz = async (
     }
   };
 
-  // Lets time pass on a network that works, which delivers what is sent
-  // within a tick.
   const pass = async (ms: number): Promise<void> => {
     for (let passed = 0; passed < ms; passed += TICK) {
       await deliver(MAX_PACKETS_IN_ROUND);
@@ -184,8 +156,6 @@ const fuzz = async (
     await deliver(MAX_PACKETS_IN_ROUND);
   };
 
-  // Lets time pass until nothing has been sent for long enough that every
-  // request has been answered or has timed out.
   const settle = async (): Promise<void> => {
     for (let quiet = 0, ticks = 0; quiet < QUIET_MS; ticks++) {
       if (ticks == MAX_TICKS_TO_SETTLE) {
@@ -197,8 +167,6 @@ const fuzz = async (
     }
   };
 
-  // Waits for something that might itself be waiting for the network, or for
-  // a request to time out. Time only passes here when it is made to.
   const complete = async (promise: Promise<unknown>): Promise<void> => {
     let completed = false;
     void promise.finally(() => (completed = true));
@@ -324,8 +292,6 @@ const fuzz = async (
     'stamps and hashes of peers and of every change merged',
   );
 
-  // The only thing to go wrong is a request that is never answered, by a peer
-  // that has gone offline.
   check(() =>
     expect(errors.filter((error) => !error.startsWith('tinybase:3:'))).toEqual(
       [],

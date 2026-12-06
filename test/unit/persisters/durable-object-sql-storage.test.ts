@@ -135,8 +135,6 @@ test('fragmented mode keeps merged stamps alone', async () => {
   store.applyMergeableChanges(newerStore.getMergeableContent());
   await pause();
 
-  // As if the Durable Object had been evicted, and was then woken by a client
-  // that had been offline since before the newer changes.
   const store2 = createMergeableStore('s2', getNow);
   const persister2 = createDurableObjectSqlStoragePersister(
     store2,

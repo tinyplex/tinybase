@@ -51,9 +51,6 @@ const statementMutex = new Mutex();
 
 export type Variants = {[name: string]: DatabaseVariant<any>};
 
-// These variants each talk to a database server that has to be running
-// locally. Everything else, PGlite and the SQLite engines included, runs
-// in-process. A project runs one set or the other, never both.
 const SERVER_VARIANT_NAMES = ['postgres', 'pg', 'mssql'];
 const forProject = (variants: Variants): Variants =>
   Object.fromEntries(
@@ -134,9 +131,6 @@ export type DatabaseDialect = 'postgresql' | 'mssql';
 export const getColumnType = (dialect?: DatabaseDialect) =>
   dialect == 'postgresql' ? 'text' : dialect == 'mssql' ? 'nvarchar' : '';
 
-// What to write in a CREATE TABLE. SQL Server needs an explicit length,
-// since a bare nvarchar means nvarchar(1), and its widest indexable one
-// is used so that the same type works for the row Id primary key too.
 export const getDdlColumnType = (dialect?: DatabaseDialect) =>
   dialect == 'mssql' ? 'nvarchar(450)' : getColumnType(dialect);
 
@@ -388,9 +382,6 @@ export const NODE_SQLITE_NON_MERGEABLE_VARIANTS: Variants = {
         onSqlCommand,
         onIgnoredError,
       ),
-    // A libSQL command borrows one of the client's connections for its
-    // duration, so the commands here are held open as a transaction session
-    // rather than issued as BEGIN and END statements.
     async (
       clientAndTransaction: LibSqlClientAndTransaction,
       sql: string,
@@ -628,8 +619,6 @@ export const NODE_MSSQL_VARIANTS: Variants = {
         await msSqlAdmin('CREATE DATABASE ' + escapeId(name));
       }
       const pool = await new ConnectionPool(getMsSqlConfig(name)).connect();
-      // Commands are issued as transactions, so they need one stable
-      // connection rather than an arbitrary one from the pool each time.
       const cmdPool = await new ConnectionPool({
         ...getMsSqlConfig(name),
         pool: {min: 1, max: 1},
@@ -658,9 +647,6 @@ export const NODE_MSSQL_VARIANTS: Variants = {
     async ([pool, cmdPool, , name]: MsSqlPoolsAndName) => {
       await Promise.race([pool.close().catch(noop), pause(100)]);
       await Promise.race([cmdPool.close().catch(noop), pause(100)]);
-      // Both handles of a two-connection test name the same database, so
-      // the second close finds it already gone. Remaining connections also
-      // have to be booted before the drop can proceed.
       await msSqlAdmin(
         `IF DB_ID(${escapeString(name)}) IS NOT NULL BEGIN ` +
           `ALTER DATABASE ${escapeId(name)} ` +
@@ -691,8 +677,6 @@ export const ALL_NODE_VARIANTS: Variants = {
   ...NODE_POSTGRESQL_VARIANTS,
 };
 
-// The SQL Server Persister only supports JSON serialization so far, so it
-// joins the JSON suites but not the tabular one.
 export const ALL_NODE_JSON_VARIANTS: Variants = {
   ...ALL_NODE_VARIANTS,
   ...NODE_MSSQL_VARIANTS,
@@ -741,8 +725,6 @@ export const getDatabaseFunctions = <Database>(
               `AND table_name NOT LIKE ${placeholder(1)}`
           : dialect == 'mssql'
             ? // The rowversion column that the Persister maintains for
-              // auto-loading is excluded, since it is not part of the schema
-              // that TinyBase itself manages.
               'SELECT TABLE_NAME tn, COLUMN_NAME cn, DATA_TYPE ty ' +
               'FROM INFORMATION_SCHEMA.COLUMNS ' +
               `WHERE TABLE_SCHEMA=SCHEMA_NAME() AND DATA_TYPE<>'timestamp' ` +
@@ -782,9 +764,6 @@ export const getDatabaseFunctions = <Database>(
   };
 
   const setDatabase = async (db: Database, dump: DumpIn) => {
-    // The mssql module drives transactions through its own Transaction
-    // object, so raw statements issued on pooled connections leave the
-    // transaction count unbalanced. Seeding does not need to be atomic.
     const transactional = dialect != 'mssql';
     if (transactional) {
       await cmd(db, 'BEGIN');

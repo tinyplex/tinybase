@@ -11,10 +11,6 @@ import {getTimeFunctions} from '../common/mergeable.ts';
 
 const [reset, getNow, pause] = getTimeFunctions();
 
-// The Durable Object's side of a WebSocket, which delivers what it sends to the
-// client's side once the two are linked. As in the Workers runtime, one that
-// the Durable Object closes can no longer send, but is still listed among its
-// WebSockets until the client answers.
 class MockServerSocket {
   peer?: MockClientSocket;
   queue: string[] = [];
@@ -399,8 +395,6 @@ describe('canWriteCell and canWriteValue', () => {
       URL_BASE + '?role=customer',
     );
 
-    // A new instance wakes with the same hibernated WebSockets, and its
-    // in-memory MergeableStore fetches the data back from a client.
     const wokenDurableObject = new HubDurableObject(state as any, {});
     state.sockets.forEach(([server]) => {
       (server.peer as any).durableObject = wokenDurableObject;
@@ -438,8 +432,6 @@ test.each([
     );
     await connect(durableObject, state, URL_BASE + '?role=staff');
 
-    // The message that wakes it is delivered as soon as it is unblocked, and
-    // its client has gone before it can be asked for its changes again.
     let unblocked: Promise<void> | undefined;
     const wokenDurableObject = new PersistedDurableObject(
       {
@@ -793,8 +785,6 @@ describe('getPersister', () => {
             : (persister as Persister<Persists.MergeableStoreOnly>);
         }
 
-        // Such a field is only initialized once the Durable Object has been
-        // constructed, and so cannot be used to keep hold of the persister.
         field?: string = undefined;
       },
     );
@@ -984,8 +974,6 @@ describe('client ids', () => {
       URL_BASE + '?role=staff',
     );
 
-    // Even were a read-only client somehow to hold the server's own id, what
-    // it sends is filtered like anything else from a client.
     const impostor = new MockServerSocket();
     impostor.serializeAttachment({readOnly: true});
     state.acceptWebSocket(impostor, ['S', 'shop']);

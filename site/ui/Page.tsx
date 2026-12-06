@@ -16,8 +16,6 @@ const GTM_ID = 'G-D1MGR8VRWJ';
 
 const FONTS = ['inter', 'inconsolata', 'shantell'];
 
-// The release notes share the newest release's launch card, which is a doc
-// shot, 1600x900. Every other page shares the padded favicon.
 const RELEASES_URL = '/guides/releases/';
 const LAUNCH_CARD = 'shots/launch-card.png';
 const FAVICON = 'favicon_pad.png';

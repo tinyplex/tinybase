@@ -155,8 +155,6 @@ export const createWsServerSimple = ((webSocketServer: WebSocketServer) => {
   const refuseClient = (client: WebSocket, pathId: Id) =>
     client.close(1008, errorNew(ERROR_SYNC_UNAUTHORIZED, pathId).message);
 
-  // Two connections must never share an Id on a path, so the second is
-  // refused rather than taking over the messages of the first.
   const addClientToPath = (
     pathId: Id,
     clientId: Id,

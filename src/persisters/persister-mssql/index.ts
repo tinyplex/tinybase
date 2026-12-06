@@ -15,8 +15,6 @@ import {noop} from '../../common/other.ts';
 import {getWrappedCommand} from '../common/database/common.ts';
 import {createCustomMsSqlPersister} from '../common/database/mssql.ts';
 
-// The shared code emits positional parameters as @p1, @p2, and so on, which
-// the driver binds by name.
 const getExecuteCommand =
   (getRequest: () => Request): DatabaseExecuteCommand =>
   async (sql: string, params: any[] = []): Promise<IdObj<any>[]> => {
@@ -44,17 +42,11 @@ export const createMsSqlPersister = (async (
     3, // StoreOrMergeableStore,
     mssql,
     'getMsSql',
-    // A Transaction takes its own connection from the pool, so unlike other
-    // drivers there is no need to reserve one up front.
-    // The driver begins and ends it without SQL of its own, so that is
-    // reported as the shared transaction would run it.
     async (actions) => {
       const transaction = mssql.transaction();
       onSqlCommand?.('BEGIN TRANSACTION');
       await transaction.begin();
       try {
-        // The command is wrapped here too, since the statements inside the
-        // transaction would otherwise never reach onSqlCommand.
         const result = await actions(
           getWrappedCommand(
             getExecuteCommand(() => transaction.request()),

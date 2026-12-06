@@ -144,8 +144,6 @@ export const updateToc = () => {
   highlightToc();
 };
 
-// The current heading is the last to have scrolled near the top of the
-// article, or the very last one if the article cannot scroll any further.
 export const highlightToc = () => {
   const article = getArticle();
   const items = query('body > main > aside')?.querySelectorAll('li') ?? [];

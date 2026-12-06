@@ -451,10 +451,6 @@ const addPages = (docs: Docs): Docs =>
 const escapeHtml = (text: string): string =>
   text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
 
-// The launch card for the newest release, which a doc shot captures. Its
-// release and headline come from the release notes and the home page, with
-// each feature in "The one with X & Y!" emphasized. Its subtitle and tiles are
-// written by hand for the release named in its data-release attribute.
 const addLaunchCard = (docs: Docs): Docs => {
   const card = readFileSync('site/launch-card.html', 'utf-8');
   const release =

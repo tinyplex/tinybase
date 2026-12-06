@@ -227,8 +227,6 @@ export const createCustomPersister = <
           pruneSchedule();
         },
       );
-      // An action that is scheduled just as the last one finishes arrives too
-      // late to be run with it, and would otherwise wait for the next.
       if (!isEmpty(scheduledActions)) {
         await run();
       }
@@ -253,9 +251,6 @@ export const createCustomPersister = <
   ): void =>
     whileApplying(() => {
       if (isMergeableStore && isArray(contentOrChanges?.[0])) {
-        // What a Persister kept is trusted, but not what a peer has sent.
-        // Content replaces what the Store has only if it has nothing, even
-        // deletions. Otherwise it is merged, keeping what changed meanwhile.
         if (
           !(
             contentOrChanges?.[2] === 1 ||
@@ -281,17 +276,11 @@ export const createCustomPersister = <
       }
     });
 
-  // Applying what has been loaded changes the Store, but is not to be saved
-  // again. A change made at any other time while loading is, once loaded.
   const whileApplying = (action: () => void): void => {
     applying++;
     tryFinally(action, () => applying--);
   };
 
-  // What was persisted has been deleted, as when another tab clears its
-  // storage. Loading would leave the Store as it was, for its next save to
-  // bring back, so it starts again from nothing, or from the initial content,
-  // as if nothing had been persisted. That is not saved: the next change is.
   const startAgain = (initialContent?: Content | (() => Content)): void => {
     setStatus(StatusValues.Loading);
     loads++;
@@ -344,8 +333,6 @@ export const createCustomPersister = <
   const load = async (
     initialContent?: Content | (() => Content),
   ): Promise<Persister> => {
-    // A load that is asked for while saving is not skipped, but waits for the
-    // saving to finish.
     while (status == StatusValues.Saving) {
       await tryCatch(() => saving);
     }
@@ -410,8 +397,6 @@ export const createCustomPersister = <
             if (generation == autoLoadGeneration && !destroyed) {
               if (deleted) {
                 await schedule(() => startAgain(initialContent));
-                // What has been saved since, perhaps before this was heard
-                // of, replaces what was deleted rather than merging with it.
                 await load();
               } else if (changes || content) {
                 const shouldSchedule =

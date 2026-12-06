@@ -78,9 +78,6 @@ export class WsServerDurableObject<Env = unknown>
   #serverClientSend: (payload: string) => void;
   #persister?: Persister<Persists.MergeableStoreOnly>;
   #payloadDecoders = weakMapNew<WebSocket, PayloadDecoder>();
-  // When a subclass authorizes clients, the MergeableStore becomes the only
-  // peer that its clients synchronize with, so that everything they read and
-  // write passes through it.
   #hub: boolean;
   #getChangesForClient?: (
     clientId: Id,
@@ -187,9 +184,6 @@ export class WsServerDurableObject<Env = unknown>
             );
             await persister.load();
             await persister.startAutoSave();
-            // This must finish before any event arrives, since the message that
-            // wakes a hibernated Durable Object would otherwise be ignored. It
-            // does not wait for any itself, since this is a server.
             await synchronizer.startSync();
           },
         ),
@@ -201,12 +195,7 @@ export class WsServerDurableObject<Env = unknown>
     return ifNotUndefined(
       getClientId(request) ?? undefined,
       (clientId) => {
-        // An Id that is also that of the path is not a usable one, since a
-        // WebSocket cannot have the same tag twice.
         const isUsable = isClientIdValid(clientId) && clientId != pathId;
-        // The Id is refused if it is not a usable one, or if it is already
-        // taken here: two connections must never share one, since a client's
-        // access is found by its Id.
         const accept = (access: ClientAccess | undefined): Response => {
           if (
             isUndefined(access) ||
@@ -246,8 +235,6 @@ export class WsServerDurableObject<Env = unknown>
   }
 
   webSocketMessage(client: WebSocket, message: ArrayBuffer | string) {
-    // A client can still send things once the server has closed its WebSocket,
-    // but none of them are used.
     if (client.readyState != WEB_SOCKET_OPEN) {
       return;
     }
@@ -291,8 +278,6 @@ export class WsServerDurableObject<Env = unknown>
     ifPayloadValid(message.toString(), (toClientId, remainder) => {
       const forwardedPayload = createRawPayload(fromClientId, remainder);
       this.onMessage(fromClientId, toClientId, remainder);
-      // Only a message with no client WebSocket behind it is the server's
-      // own, whatever Id it claims.
       if (this.#hub && fromClient) {
         if (toClientId == EMPTY_STRING || toClientId == SERVER_CLIENT_ID) {
           this.#serverClientSend?.(forwardedPayload);
@@ -316,8 +301,6 @@ export class WsServerDurableObject<Env = unknown>
     });
   }
 
-  // A WebSocket is tagged with the Ids of both its client and its path. So one
-  // that is found by its client's Id must not be another whose path has it.
   #getClients(clientId?: Id) {
     return arrayFilter(
       this.ctx.getWebSockets(clientId),
@@ -326,9 +309,6 @@ export class WsServerDurableObject<Env = unknown>
     );
   }
 
-  // Once the server closes a WebSocket, it is still listed until its client
-  // answers, which it may never do. Until then, its Id is still taken, but it
-  // can be sent nothing, and has no access if clients are authorized.
   #getOpenClients(clientId?: Id) {
     return arrayFilter(
       this.#getClients(clientId),
@@ -364,9 +344,6 @@ export class WsServerDurableObject<Env = unknown>
     );
   }
 
-  // Each client is sent the changes as they need to be stamped for it, which
-  // is as they are (and so serialized just once) unless it has had a write
-  // refused.
   #sendChangesToClients(
     changes: MergeableChanges,
     requestId: IdOrNull,

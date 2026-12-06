@@ -495,8 +495,6 @@ describe.each(
   });
 });
 
-// These touch no database, so they run in the project that also has the
-// mock persistables above, rather than again in the one for servers.
 if (!withServers) {
   test('Supported, Store', async () => {
     const store = createStore();

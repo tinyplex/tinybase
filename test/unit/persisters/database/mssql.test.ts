@@ -17,9 +17,6 @@ type FakeMsSql = {
   sqlMatching: (pattern: RegExp) => string[];
 };
 
-// A deliberately literal-minded stand-in for SQL Server: it only answers a
-// query if the SQL would really have worked, so invalid T-SQL shows up as a
-// failing expectation rather than passing silently.
 const getFakeMsSql = (): FakeMsSql => {
   const fake: FakeMsSql = {
     commands: [],
@@ -38,8 +35,6 @@ const getFakeMsSql = (): FakeMsSql => {
           ? [
               {tn: STORE_TABLE_NAME, cn: '_id', uq: 1},
               {tn: STORE_TABLE_NAME, cn: 'store', uq: 0},
-              // A rowversion column is only ever reported when the query has
-              // not excluded it.
               ...(fake.hasVersionColumn &&
               !sql.includes(`c.DATA_TYPE<>'timestamp'`)
                 ? [{tn: STORE_TABLE_NAME, cn: '_version', uq: 0}]
@@ -113,8 +108,6 @@ test('generates T-SQL rather than the shared PostgreSQL and SQLite spellings', a
   expect(sql).toContain('BEGIN TRANSACTION');
   expect(sql).toContain('COMMIT');
   expect(sql.join('\n')).not.toMatch(/\btrue\b/);
-  // A redundant `true` predicate is now omitted outright rather than being
-  // respelled, so there is no bare boolean for SQL Server to reject.
   expect(fake.sqlMatching(/^DELETE FROM/)[0]).toBe(
     'DELETE FROM"tinybase"WHERE"_id"NOT IN(@p1)',
   );
@@ -183,8 +176,6 @@ test('hides the rowversion column from the shared schema handling', async () => 
   // The column can only be added once a save has created the table.
   await persister.save();
   await persister.startAutoLoad();
-  // A subsequent save is the risky one: the shared save path drops any column
-  // it does not know about.
   expect(fake.hasVersionColumn).toBe(true);
 
   fake.commands.length = 0;
@@ -325,8 +316,6 @@ test('returns the thing it was given', async () => {
   await persister.destroy();
 });
 
-// A stand-in for the driver's ConnectionPool, built on the fake above, so that
-// the real entry point rather than the shared code is under test.
 const getFakePool = (fake: FakeMsSql) => {
   const getRequest = () => {
     const params: any[] = [];
@@ -365,8 +354,6 @@ test('reports the SQL it runs in a transaction to onSqlCommand', async () => {
 
   await persister.save();
 
-  // Saving runs in a Transaction, which takes its own connection, so its
-  // statements would otherwise never reach the callback.
   expect(
     sql.filter((oneSql) => oneSql.startsWith('CREATE TABLE')),
   ).toHaveLength(1);

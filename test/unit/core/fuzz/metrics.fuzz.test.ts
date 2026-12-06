@@ -17,19 +17,6 @@ import {test} from 'vitest';
 import type {Random, Trace} from '../../common/fuzz.ts';
 import {code, expectSame, forEachSeed} from '../../common/fuzz.ts';
 
-// Seeded fuzz tests of the metrics module. Each one applies a random sequence
-// of changes to a Store, and to the Metric definitions over it, and checks
-// one property of the Metrics object after every change.
-//
-//   FUZZ_RUNS=3000 npx vitest run --project unit \
-//     test/unit/core/fuzz/metrics.fuzz.test.ts
-//
-// Sums and averages are kept up to date by adding and taking away, so they are
-// only as exact as floating point arithmetic allows. A great number absorbs a
-// small one that is added to it, and is not given back when it is taken away.
-// So those two are checked exactly on integers, to a tolerance on fractions of
-// a similar size, and not at all on numbers at the extremes of the range.
-
 type Metric = number | undefined;
 type MetricsObject = {[metricId: Id]: Metric};
 type GetNumber = (getCell: GetCell, rowId: Id) => number;
@@ -49,9 +36,6 @@ type DefinitionArgs = [
 ];
 type Definition = {tableId: Id; args: DefinitionArgs};
 
-// A Store, its Metrics object, and what a test knows about them: the
-// definitions that have been set, and each call that the listeners have had
-// since the last operation.
 type World = {
   store: Store;
   metrics: Metrics;
@@ -60,8 +44,6 @@ type World = {
   idsCalls: number;
 };
 
-// One operation: the line of code that would perform it, and the function
-// that does.
 type Op = {
   code: string;
   run: (world: World) => void;
@@ -75,13 +57,9 @@ type Profile = {
   steps: number;
   // Makes a Cell.
   cell: (random: Random) => Cell;
-  // Whether every number that a Row can produce is an integer, or a small
-  // integer times a power of two, so that sums of them are exact.
   exact: boolean;
   // The largest magnitude that a Cell can have.
   magnitude: number;
-  // How far a metric that is not exact may be from the value expected, given
-  // the numbers it aggregates now, and the largest that one could ever be.
   tolerance: (numbers: number[], largest: number) => number;
   // The aggregates and the sources of numbers that definitions choose from.
   aggregates: readonly AggregateChoice[];
@@ -93,8 +71,6 @@ type Profile = {
 type AggregateChoice = {
   aggregate: DefinitionArgs[0];
   shortcuts?: Shortcuts;
-  // Whether the result is the same however it is reached: always, as for a
-  // minimum; when the numbers are integers, as for a sum; or never.
   exact: 'always' | 'integers' | 'never';
 };
 
@@ -118,25 +94,13 @@ const METRIC_IDS = [
   'salesMetric',
 ];
 
-// A relative error that floating point arithmetic can account for.
-//
-// A sum or an average that is updated as each number changes rounds its
-// result at most three times an update, each time by at most one part in
-// 2 ** 53 of a value no more than fourteen times the largest number. An error
-// already present can also be magnified, by an average, as many as six times
-// as six Rows shrink to one. No sequence here has more than 40 operations, or
-// more than 24 changed Rows in each. So the error is less than
-// 3 * 14 * 6 * 960 * 2 ** -53, which is under 3e-11 of the largest number. By
-// contrast, two different averages of up to six integers are at least 1 / 30
-// apart, so this tolerance cannot hide a metric that is simply wrong.
+// Above the 3e-11 that rounding allows, below the 1/30 between averages.
 const TOLERANCE = 1e-9;
 
 const HUGE = 2 ** 1000;
 
 // ---- Custom aggregates, and their shortcuts.
 
-// Adds numbers up. Huge ones are first divided by a power of two, which loses
-// nothing, so that the total does not overflow on its way to a sum that fits.
 const sumOf = (numbers: number[]): number => {
   const unit = numbers.some((number) => Math.abs(number) > HUGE) ? 2 ** 20 : 1;
   return numbers.reduce((total, number) => total + number / unit, 0) * unit;
@@ -163,8 +127,6 @@ const removeSquare: MetricAggregateRemove = (metric, remove) =>
 const replaceSquare: MetricAggregateReplace = (metric, add, remove) =>
   metric + add * add - remove * remove;
 
-// The example in the documentation of setMetricDefinition, in which shortcuts
-// sometimes decline to help, and which has no value if no number is over 2.
 const lowestOver2: MetricAggregate = (numbers) =>
   Math.min(...numbers.filter((number) => number > 2));
 const addOver2: MetricAggregateAdd = (metric, add) =>
@@ -174,8 +136,6 @@ const removeOver2: MetricAggregateRemove = (metric, remove) =>
 const replaceOver2: MetricAggregateReplace = (metric, add, remove) =>
   remove == metric ? undefined : add > 2 ? Math.min(metric, add) : metric;
 
-// How many numbers there are, which relies on each function being given the
-// length of the list of numbers as it was before the change.
 const count: MetricAggregate = (_numbers, length) => length;
 const addCount: MetricAggregateAdd = (_metric, _add, length) => length + 1;
 const removeCount: MetricAggregateRemove = (_metric, _remove, length) =>
@@ -220,9 +180,6 @@ const pricePlusWeight: GetNumber = (getCell) =>
 // A number for every Row, from its Id alone.
 const idLength: GetNumber = (_getCell, rowId) => rowId.length;
 
-// A number that can be a fraction, infinite, or not a number at all. The
-// documentation does not say what becomes of those last two, so this is only
-// used where a test needs no opinion about it.
 const pricePerWeight: GetNumber = (getCell) =>
   (getCell('price') as number) / (getCell('weight') as number);
 
@@ -233,8 +190,6 @@ const GET_NUMBERS = [undefined, 'price', 'weight', pricePlusWeight, idLength];
 // Cells that the documentation leaves no doubt are not numbers.
 const NOT_NUMBERS: Cell[] = ['dog', '', true, false];
 
-// Cells that are not numbers, but which a Metrics object might take for one.
-// As above, these are only used where a test needs no opinion about that.
 const NEARLY_NUMBERS: Cell[] = [
   '7',
   ' 4 ',
@@ -259,8 +214,6 @@ const cellOf =
 
 // ---- Profiles.
 
-// Small integers, so that every aggregate but an average is exact, and with
-// the same few values turning up in many Rows.
 const INTEGERS: Profile = {
   steps: 32,
   cell: cellOf(integer),
@@ -278,8 +231,6 @@ const ANYTHING: Profile = {
   getNumbers: [...GET_NUMBERS, pricePerWeight],
 };
 
-// Small integers times one power of two, anywhere in the range of numbers,
-// which keeps the same arithmetic exact at any scale.
 const SCALES = [2 ** -1022, 2 ** -511, 1, 2 ** 511, 2 ** 1016];
 const scaled = (random: Random): Profile => {
   const scale = random.pick(SCALES);
@@ -460,8 +411,6 @@ const randomTransaction = (random: Random, profile: Profile): Op =>
     random.bool(0.3) ? false : undefined,
   );
 
-// An operation that should change no metric: a transaction that rolls back,
-// or one whose changes cancel out, or a change to what is already there.
 const randomInert = (random: Random, profile: Profile, {store}: World): Op => {
   const tableId = random.pick(TABLE_IDS);
   const rowId = random.pick(ROW_IDS[tableId]);
@@ -563,10 +512,6 @@ const randomOp = (random: Random, profile: Profile, world: World): Op =>
 
 // ---- The model.
 
-// The number that a Row gives to a definition. A Row gives none if the Cell
-// named is missing or is not a number: the documentation says only that the
-// Cell 'contains the numerical values', and the existing tests have a Row
-// whose Cell is a string being left out.
 const modelNumber = (
   getNumber: DefinitionArgs[1],
   row: Row,
@@ -590,9 +535,6 @@ const modelNumbers = (
     .map(([rowId, row]) => modelNumber(getNumber, row, rowId))
     .filter((number) => number !== undefined);
 
-// The value of a metric, worked out naively from every number. It has none if
-// there are no numbers, or if the aggregate of them is not a finite number,
-// just as a Store will not hold a number that is not finite.
 const modelMetric = (
   {args: [aggregate]}: Definition,
   numbers: number[],
@@ -635,9 +577,6 @@ const toleranceOf = (
       );
 };
 
-// Returns the expected value, or the actual one if it is close enough, so that
-// one comparison can then show every metric that is wrong. The sign of a zero
-// is not something that this ever distinguishes.
 const near = (actual: Metric, expected: Metric, tolerance: number): Metric =>
   actual !== undefined &&
   expected !== undefined &&
@@ -701,8 +640,6 @@ const fuzz =
 
 // ---- Oracles.
 
-// Every metric has the value that the same definition has on a new Metrics
-// object, which has only ever seen the Store as it is now.
 const expectAsNew: Oracle = ({store, metrics, definitions}, profile) => {
   const fresh = createMetrics({...store});
   const actual = getMetrics(metrics);
@@ -735,9 +672,6 @@ const expectAsModel: Oracle = ({store, metrics, definitions}, profile) => {
   expectSame(actual, expected, 'metrics, against a naive model');
 };
 
-// The listener for each metric, and the one for all of them, has been called
-// once for each metric that has a different value, and for no other. That
-// includes removing a definition, which takes the value of its metric away.
 const expectCalls: Oracle = ({metrics, calls}, _profile, _op, before) => {
   const after = getMetrics(metrics);
   const changedIds = METRIC_IDS.filter(
@@ -764,8 +698,6 @@ const expectCalls: Oracle = ({metrics, calls}, _profile, _op, before) => {
   );
 };
 
-// The methods that describe the definitions agree with them, and with each
-// other.
 const expectIds: Oracle = ({metrics, definitions}) => {
   const each: [Id, Metric][] = [];
   metrics.forEachMetric((metricId, metric) => each.push([metricId, metric]));
@@ -799,8 +731,6 @@ const expectIds: Oracle = ({metrics, definitions}) => {
   );
 };
 
-// An operation that should change no metric has changed none, and has called
-// no listener.
 const expectInert: Oracle = ({metrics, calls}, _profile, op, before) => {
   if (op.inert) {
     expectSame(

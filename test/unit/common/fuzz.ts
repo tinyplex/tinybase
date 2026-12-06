@@ -1,16 +1,5 @@
 import {expect} from 'vitest';
 
-// Helpers for seeded fuzz tests, which apply long random sequences of
-// operations and check that some invariant holds after every one of them.
-//
-// A seed fully determines a sequence, so a failure can always be replayed:
-// the error names the seed, and lists the operations that led to it. Each test
-// runs a modest number of seeds by default, to keep the ordinary suite quick,
-// and these environment variables change that:
-//
-//   FUZZ_RUNS=5000 npx vitest run test/unit/core/fuzz   # hunt for longer
-//   FUZZ_SEED=1234 npx vitest run test/unit/core/fuzz   # replay one seed
-
 export type Random = {
   // A float, at least 0 and less than 1.
   next: () => number;
@@ -72,10 +61,6 @@ export const createRandom = (seed: number): Random => {
   return {next, int, bool, pick, weighted, shuffle};
 };
 
-// Runs the function once for each seed, giving it a random generator and a
-// way to record each operation it performs, as a line of code. If it throws,
-// the error is given the seed and that record, so the failure can be read and
-// replayed.
 export const forEachSeed = async (
   defaultRuns: number,
   run: (random: Random, trace: Trace, seed: number) => void | Promise<void>,
@@ -107,17 +92,12 @@ export const forEachSeed = async (
   expect(seeds.length).toBeGreaterThan(0);
 };
 
-// Runs some assertions without adding them to the suite's count of
-// assertions. A fuzz test checks its invariants a great many times, and each
-// of those should not count as though it were a hand-written expectation.
 export const check = (assertions: () => void): void => {
   const {assertionCalls} = expect.getState();
   assertions();
   expect.setState({assertionCalls});
 };
 
-// Checks that two things are deeply equal, in the way that toEqual means it,
-// without adding to the suite's count of assertions.
 export const expectSame = (
   actual: unknown,
   expected: unknown,

@@ -24,10 +24,6 @@ type Aggregators<Value, AggregateValue> = [
   ) => AggregateValue | undefined)?,
 ];
 
-// An average of finite numbers is finite, even when working it out overflows
-// on the way. So an incremental result that is not finite is discarded, to have
-// the average worked out afresh, where a sum that overflows is instead taken of
-// numbers that have already been divided.
 const ifFinite = (number: number): number | undefined =>
   isFiniteNumber(number) ? number : undefined;
 

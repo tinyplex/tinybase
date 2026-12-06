@@ -448,8 +448,6 @@ describe('refused writes', () => {
     return [serverStore, port] as const;
   };
 
-  // A store whose clock runs ahead, so that its stamps are later than those
-  // that the other stores go on to make.
   const createAheadStore = () =>
     createMergeableStore('ahead', () => getNow() + 10_000);
 
@@ -662,8 +660,6 @@ describe('hub', () => {
     };
     const [webSocket1, received1] = await openRawClient();
     const [, received2] = await openRawClient();
-    // The path's MergeableStore waits for its own opening request to time out,
-    // since these raw clients do not answer it.
     await pause(1100);
     received1.length = 0;
     received2.length = 0;

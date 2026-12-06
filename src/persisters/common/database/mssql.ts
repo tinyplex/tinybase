@@ -42,15 +42,10 @@ import {
 import {DefaultedJsonConfig, getConfigStructures} from './config.ts';
 import {createJsonPersister} from './json.ts';
 
-// SQL Server generates and maintains this itself on every insert and update,
-// including ones made by other clients, which is what makes it a sound and
-// very cheap signal to poll for auto-loading.
 const VERSION_COLUMN_NAME = '_version';
 const ROWVERSION = 'rowversion';
 // The type rowversion reports itself as in INFORMATION_SCHEMA.
 const TIMESTAMP = 'timestamp';
-// nvarchar(max) cannot be indexed, so the row Id column gets the widest type
-// that still fits SQL Server's 900-byte index key limit.
 const ROW_ID_COLUMN_TYPE = 'nvarchar(450)';
 const COLUMN_TYPE = 'nvarchar(max)';
 const DROP_COLUMN = 'DROP COLUMN';
@@ -58,8 +53,7 @@ const MSSQL_DIALECT: Dialect = [ROW_ID_COLUMN_TYPE, DROP_COLUMN];
 
 const namedPlaceholder: GetPlaceholder = (offset) => '@p' + offset[0]++;
 
-// SQL Server has no ON CONFLICT. HOLDLOCK is required to stop the match and
-// the insert from racing each other under concurrency.
+// HOLDLOCK stops the match and the insert from racing.
 const mssqlUpsert: Upsert = async (
   executeCommand: DatabaseExecuteCommand,
   tableName: string,
@@ -136,8 +130,6 @@ export const createCustomMsSqlPersister = <
 ): Persister<Persist> => {
   const executeCommand = getWrappedCommand(rawExecuteCommand, onSqlCommand);
 
-  // The shared fallback issues BEGIN and END, which are block delimiters
-  // rather than transaction statements in T-SQL.
   const executeMsSqlTransaction: DatabaseTransaction = async (actions) => {
     await executeCommand('BEGIN TRANSACTION');
     try {
@@ -166,9 +158,6 @@ export const createCustomMsSqlPersister = <
   const escapedStoreTableName = escapeId(storeTableName);
   const escapedVersionColumnName = escapeId(VERSION_COLUMN_NAME);
 
-  // Adding the column is only possible once the table itself exists, which the
-  // shared save path creates. It is dropped along with the table whenever the
-  // Store empties, so this runs again whenever the probe stops working.
   const addVersionColumn = async (): Promise<void> => {
     await executeCommand(
       `IF OBJECT_ID(@p1,'U')IS NOT NULL AND ` +
@@ -301,8 +290,6 @@ export const createCustomMsSqlPersister = <
     ): Promise<any[]> =>
       await executeCommand(
         SELECT +
-          // Rowversion columns are excluded so that the shared schema handling
-          // neither writes to them nor drops them as unaccounted for.
           // eslint-disable-next-line max-len
           ` c.TABLE_NAME tn,c.COLUMN_NAME cn,CASE WHEN tc.CONSTRAINT_TYPE IN('PRIMARY KEY','UNIQUE')AND(${SELECT} count(*) FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu2 ${WHERE} kcu2.CONSTRAINT_SCHEMA=kcu.CONSTRAINT_SCHEMA AND kcu2.CONSTRAINT_NAME=kcu.CONSTRAINT_NAME)=1 THEN 1 ELSE 0 END uq FROM INFORMATION_SCHEMA.COLUMNS c LEFT JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu ON kcu.TABLE_SCHEMA=c.TABLE_SCHEMA AND kcu.TABLE_NAME=c.TABLE_NAME AND kcu.COLUMN_NAME=c.COLUMN_NAME LEFT JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc ON tc.CONSTRAINT_SCHEMA=kcu.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME=kcu.CONSTRAINT_NAME ${WHERE} c.TABLE_SCHEMA=SCHEMA_NAME()AND c.DATA_TYPE<>'${TIMESTAMP}'AND c.TABLE_NAME IN(${getPlaceholders(managedTableNames, namedPlaceholder)})`,
         managedTableNames,

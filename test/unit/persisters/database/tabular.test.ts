@@ -32,8 +32,6 @@ describe.each(Object.entries(ALL_VARIANTS))(
   ) => {
     const [getDatabase, setDatabase, expectDatabaseContent] =
       getDatabaseFunctions(cmd, dialect, usesJsonValues(dialect));
-    // Tabular persistence is not yet supported for SQL Server, so this suite
-    // still only sees the SQLite and PostgreSQL variants.
     const isPostgres = dialect == 'postgresql';
     const expectStoreContent = getStoreContentWaiter(autoLoadPause);
 

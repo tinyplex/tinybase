@@ -5,19 +5,11 @@ import {IdObj, IdObj2} from './types.ts';
 
 export const isBun = process.versions.bun != null;
 
-// Provided by each vitest project: the '-servers' projects run the database
-// variants and documentation examples that need a local PostgreSQL or SQL
-// Server, and every other project leaves them out. Bun aliases 'vitest' to
-// 'bun:test', which has no inject, so it is reached through the namespace
-// rather than a named import - and it never runs those variants anyway.
 export const withServers: boolean = isBun
   ? false
   : (vitest as {inject?: (key: 'servers') => boolean}).inject?.('servers') ==
     true;
 
-// The two database servers, configured once in vitest.config.ts. Bun aliases
-// 'vitest' to 'bun:test', which has no inject, but it runs no database variant
-// and no server-backed example, so these go unused there.
 const injected = (vitest as {inject?: (key: string) => any}).inject;
 
 export const POSTGRES_URL: string = injected?.('postgres');
