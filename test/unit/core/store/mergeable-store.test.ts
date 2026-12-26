@@ -1462,5 +1462,122 @@ describe('Merge', () => {
       expect(store1.getContent()).toEqual([{t1: {r1: {c2: 2}}}, {}]);
       expect(store2.getContent()).toEqual([{t1: {r1: {c2: 2}}}, {}]);
     });
+
+    test('delRow vs edit with default cell', () => {
+      const schema = {
+        notes: {
+          title: {type: 'string' as const, default: 'Untitled'},
+          meta: {type: 'object' as const, default: {pinned: false}},
+          body: {type: 'string' as const},
+        },
+      };
+      store1.setTablesSchema(schema);
+      store2.setTablesSchema(schema);
+      store1.setRow('notes', 'n', {title: 'Shopping', body: 'Milk'});
+      store1.merge(store2);
+
+      pause(1);
+      store1.delRow('notes', 'n');
+      pause(1);
+      store2.setCell('notes', 'n', 'body', 'Milk and eggs');
+
+      store1.merge(store2);
+      const expected = {
+        notes: {
+          n: {title: 'Untitled', meta: {pinned: false}, body: 'Milk and eggs'},
+        },
+      };
+      const store3 = createMergeableStore('s3')
+        .setTablesSchema(schema)
+        .setMergeableContent(store1.getMergeableContent());
+
+      expect(store1.getTables()).toEqual(expected);
+      expect(store2.getTables()).toEqual(expected);
+      expect(store3.getTables()).toEqual(expected);
+      expect(store1.getMergeableContentHashes()).toEqual(
+        store2.getMergeableContentHashes(),
+      );
+
+      // Deleting the last surviving cell from a schema-less peer clears row
+      const store4 = createMergeableStore('s4', getNow).setMergeableContent(
+        store1.getMergeableContent(),
+      );
+      pause(1);
+      store4.delCell('notes', 'n', 'body');
+      store1.applyMergeableChanges(store4.getMergeableContent());
+      store2.applyMergeableChanges(store4.getMergeableContent());
+
+      expect(store1.getTables()).toEqual({});
+      expect(store2.getTables()).toEqual({});
+    });
+
+    test('delRow without concurrent edit with default cell', () => {
+      const schema = {
+        notes: {
+          title: {type: 'string' as const, default: 'Untitled'},
+          body: {type: 'string' as const},
+        },
+      };
+      store1.setTablesSchema(schema);
+      store2.setTablesSchema(schema);
+      store1.setRow('notes', 'n', {title: 'Shopping', body: 'Milk'});
+      store1.merge(store2);
+
+      pause(1);
+      store1.delRow('notes', 'n');
+      store2.merge(store1);
+
+      expect(store1.getTables()).toEqual({});
+      expect(store2.getTables()).toEqual({});
+    });
+
+    test('delRow vs edit with omitted default cell', () => {
+      const schema = {
+        notes: {
+          title: {type: 'string' as const, default: 'Untitled'},
+          body: {type: 'string' as const},
+        },
+      };
+      store1.setTablesSchema(schema);
+      store2.setTablesSchema(schema);
+      store1.setRow('notes', 'n', {body: 'Milk'});
+      store1.merge(store2);
+
+      pause(1);
+      store1.delRow('notes', 'n');
+      pause(1);
+      store2.setCell('notes', 'n', 'body', 'Milk and eggs');
+
+      store1.merge(store2);
+      const expected = {notes: {n: {title: 'Untitled', body: 'Milk and eggs'}}};
+
+      expect(store1.getTables()).toEqual(expected);
+      expect(store2.getTables()).toEqual(expected);
+      expect(store1.getMergeableContentHashes()).toEqual(
+        store2.getMergeableContentHashes(),
+      );
+
+      // Deleting the last cell after another cell was already removed
+      const store5 = createMergeableStore('s5', getNow);
+      const store6 = createMergeableStore('s6', getNow);
+      store5.setRow('t', 'r', {c1: 1, c2: 2});
+      store5.merge(store6);
+      pause(1);
+      store5.delCell('t', 'r', 'c1');
+      store6.applyMergeableChanges(store5.getMergeableContent());
+      pause(1);
+      store5.delCell('t', 'r', 'c2');
+      store6.applyMergeableChanges(store5.getMergeableContent());
+      expect(store6.getTables()).toEqual({});
+
+      // Middleware inserting an unknown table/row deletion stays safe
+      createMiddleware(store5).addWillApplyChangesCallback(() => [
+        {missing: {r: {c: undefined}}},
+        {},
+        1,
+      ]);
+      store5.applyMergeableChanges([[{}], [{}], 1]);
+      expect(store5.getTables()).toEqual({});
+    });
   });
 });

@@ -30,7 +30,7 @@ import {
   isCellOrValueOrUndefined,
   isReservedString,
 } from '../common/cell.ts';
-import {collClear, collForEach, collHas} from '../common/coll.ts';
+import {collClear, collEvery, collForEach, collHas} from '../common/coll.ts';
 import {ERROR_HLC, errorThrow, tryFinally, tryReturn} from '../common/error.ts';
 import {
   addOrRemoveHash,
@@ -55,6 +55,7 @@ import {
   objFreeze,
   objGet,
   objHas,
+  objIsEmpty,
   objMap,
   objNew,
   objSet,
@@ -63,6 +64,7 @@ import {
   ifNotUndefined,
   infinity,
   isArray,
+  isUndefined,
   size,
   slice,
 } from '../common/other.ts';
@@ -289,20 +291,37 @@ export const createMergeableStore = ((
         let tableHash = isContent ? incomingTableHash : oldTableHash;
         let tableHlc = incomingTableHlc;
         objForEach(rowsObj, (row, rowId) => {
-          const [rowHlc, oldRowHash, rowHash] = mergeCellsOrValues(
-            row,
-            ensureStampMap<RowStampMap>(rowStampMaps, rowId, stampNewMap),
-            objEnsure<IdObj<CellOrUndefined>>(
-              objEnsure<IdObj<IdObj<CellOrUndefined>>>(
-                tablesChanges,
-                tableId,
-                objNew,
-              ),
-              rowId,
+          const rowStampMap = ensureStampMap<RowStampMap>(
+            rowStampMaps,
+            rowId,
+            stampNewMap,
+          );
+          const rowChanges = objEnsure<IdObj<CellOrUndefined>>(
+            objEnsure<IdObj<IdObj<CellOrUndefined>>>(
+              tablesChanges,
+              tableId,
               objNew,
             ),
+            rowId,
+            objNew,
+          );
+          const [rowHlc, oldRowHash, rowHash] = mergeCellsOrValues(
+            row,
+            rowStampMap,
+            rowChanges,
             isContent,
           );
+          if (
+            !isContent &&
+            !objIsEmpty(rowChanges) &&
+            collEvery(rowStampMap[0], ([cell]) => isUndefined(cell))
+          ) {
+            mapForEach(rowStampMap[0], (cellId) => {
+              if (store.hasCell(tableId, rowId, cellId)) {
+                objSet(rowChanges, cellId, undefined);
+              }
+            });
+          }
 
           tableHash ^= isContent
             ? 0
@@ -814,6 +833,12 @@ export const createMergeableStore = ((
     ] as any as MergeableChanges;
   };
 
+  const hasSurvivingCell = (tableId: Id, rowId: Id): boolean =>
+    !collEvery(
+      mapGet(mapGet(contentStampMap[0][0], tableId)?.[0], rowId)?.[0],
+      ([cell]) => isUndefined(cell),
+    );
+
   const setMergeableContentImpl = (
     mergeableContent: MergeableContent,
     encoded?: boolean,
@@ -826,9 +851,7 @@ export const createMergeableStore = ((
           store.delTables().delValues();
           contentStampMap = newContentStampMap();
           const changes = mergeContentOrChanges(mergeableContent, 1);
-          (encoded ? (store as ProtectedStore)._[10] : store.applyChanges)(
-            changes,
-          );
+          (store as ProtectedStore)._[10](changes, !!encoded, hasSurvivingCell);
         }),
       );
     }
@@ -879,10 +902,12 @@ export const createMergeableStore = ((
     if (whole || isValid(mergeableChanges, 0, encoded, true)) {
       disableListeningToRawStoreChanges(() =>
         store.transaction(() =>
-          (encoded ? (store as ProtectedStore)._[10] : store.applyChanges)(
+          (store as ProtectedStore)._[10](
             mergeContentOrChanges(
               whole ? mergeableChanges : getChangesInTime(mergeableChanges),
             ),
+            !!encoded,
+            hasSurvivingCell,
           ),
         ),
       );
