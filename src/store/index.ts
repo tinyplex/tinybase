@@ -220,7 +220,11 @@ type ProtectedMethods = [
   getEncodedContent: () => Content,
   getEncodedTransactionChanges: () => Changes,
   setEncodedContent: (content: Content) => Store,
-  applyEncodedChanges: (changes: Changes) => Store,
+  applyEncodedChanges: (
+    changes: Changes,
+    encoded?: boolean,
+    keepRow?: (tableId: Id, rowId: Id) => boolean,
+  ) => Store,
 ];
 
 type TablesSchemaMap = IdMap2<CellSchema>;
@@ -814,9 +818,10 @@ export const createStore: typeof createStoreDecl = (): Store => {
     cell: CellOrUndefined,
     skipMiddleware?: boolean,
     skipRowMiddleware?: boolean,
+    forceDel = true,
   ) =>
     isUndefined(cell)
-      ? delCell(tableId, rowId, cellId, true, skipMiddleware)
+      ? delCell(tableId, rowId, cellId, forceDel, skipMiddleware)
       : setCell(
           tableId,
           rowId,
@@ -1991,7 +1996,10 @@ export const createStore: typeof createStoreDecl = (): Store => {
       valueId,
     );
 
-  const applyChanges = (changes: Changes): Store =>
+  const applyChangesImpl = (
+    changes: Changes,
+    keepRow?: (tableId: Id, rowId: Id) => boolean,
+  ): Store =>
     fluentTransaction(() =>
       ifTransformed(
         changes,
@@ -2022,6 +2030,7 @@ export const createStore: typeof createStoreDecl = (): Store => {
                           cell as CellOrUndefined,
                           undefined,
                           true,
+                          !keepRow?.(tableId, rowId),
                         ),
                       ),
                 ),
@@ -2033,6 +2042,8 @@ export const createStore: typeof createStoreDecl = (): Store => {
         contentOrChangesIsEqual,
       ),
     );
+
+  const applyChanges = (changes: Changes): Store => applyChangesImpl(changes);
 
   const setTablesJson = (tablesJson: Json): Store => {
     tryCatchSync(() =>
@@ -2064,8 +2075,14 @@ export const createStore: typeof createStoreDecl = (): Store => {
   const setEncodedContent = (content: Content): Store =>
     whileAcceptingEncodedData(() => setContent(content));
 
-  const applyEncodedChanges = (changes: Changes): Store =>
-    whileAcceptingEncodedData(() => applyChanges(changes));
+  const applyEncodedChanges = (
+    changes: Changes,
+    encoded = true,
+    keepRow?: (tableId: Id, rowId: Id) => boolean,
+  ): Store =>
+    encoded
+      ? whileAcceptingEncodedData(() => applyChangesImpl(changes, keepRow))
+      : applyChangesImpl(changes, keepRow);
 
   const setTablesSchema = (tablesSchema: TablesSchema): Store =>
     fluentTransaction(() => {
