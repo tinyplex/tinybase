@@ -209,10 +209,8 @@ need to distinguish them:
 
 ```tsx ignore
 import * as Omni from 'tinybase/omni';
-import type {
-  UiReactDomWithSchemas,
-  UiReactWithSchemas,
-} from 'tinybase/omni/with-schemas';
+import type {WithSchemas as UiReactDomWithSchemas} from 'tinybase/ui-react-dom/with-schemas';
+import type {WithSchemas as UiReactWithSchemas} from 'tinybase/ui-react/with-schemas';
 
 const tablesSchema = {pets: {species: {type: 'string'}}} as const;
 const valuesSchema = {employees: {type: 'number'}} as const;
